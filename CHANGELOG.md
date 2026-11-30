@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.1
+- Script MikroTik tidak lagi memasukkan interface VPN ke interface list LAN
+- Hanya router dengan firewall bawaan (drop input dari selain LAN) yang diberi satu aturan izin input dari interface VPN; router lain tidak diubah
+
 ## 0.4.0
 - Satu pengaturan jaringan: IP virtual dari awal blok, jaringan VPN otomatis dari akhir blok (contoh 10.11.0.0/16 → VPN 10.11.255.0/24)
 - MikroTik cukup satu route untuk VPN dan IP virtual; script juga memeriksa bentrok jaringan VPN

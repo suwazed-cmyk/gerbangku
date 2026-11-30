@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -844,6 +844,7 @@ function cleanupLines(st, kind) {
   if (kind === "route") return names.map((n) => `/ip route remove [find where comment="${n}"]`);
   if (kind === "list") return names.map((n) => `/interface list member remove [find where comment="${n}"]`);
   if (kind === "nat") return names.flatMap((n) => [`/ip firewall nat remove [find where comment="${n}"]`, `/ip firewall nat remove [find where comment~"^${n} - "]`]);
+  if (kind === "filter") return names.flatMap((n) => [`/ip firewall filter remove [find where comment="${n}"]`, `/ip firewall filter remove [find where comment~"^${n} - "]`]);
   return names.map((n) => `/ip firewall ${kind} remove [find where comment~"^${n} - "]`);
 }
 // Hapus interface VPN panel (nama baru dan lama). keep = jenis yang akan dipasang ulang oleh script ini
@@ -950,9 +951,10 @@ function mtCommon(s, st, iface, label) {
     ...cleanupLines(st, "nat"),
     ...cleanupLines(st, "filter"),
     ...(nm ? mtNetmap(s, c, iface) : []),
-    `# Firewall bawaan MikroTik hanya menerima akses dari interface list LAN`,
+    `# Firewall bawaan MikroTik (drop input dari selain list LAN): izinkan akses ke router dari VPN.`,
+    `# Router tanpa aturan itu tidak diubah.`,
     ...cleanupLines(st, "list"),
-    `:if ([:len [/interface list find where name="LAN"]] > 0) do={ /interface list member add list=LAN interface=${iface} comment="${c}" } else={ :put "Catatan: interface list LAN tidak ada. Bila firewall memblokir input dari ${iface}, izinkan secara manual." }`,
+    `:if ([:len [/ip firewall filter find where chain=input action=drop in-interface-list="!LAN" disabled=no]] > 0) do={ /ip firewall filter add chain=input in-interface=${iface} action=accept comment="${c}"; :do { /ip firewall filter move [find where comment="${c}" && chain="input"] destination=0 } on-error={}; :put "Akses dari ${iface} diizinkan di firewall input." }`,
     nm ? `:put "${c} (${label}) terpasang. LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}"` : `:put "${c} (${label}) terpasang. Router diremote lewat IP VPN ${s.wgIp || s.tunnelIp}"`,
     nm ? `:log info "${c} (${label}) terpasang: LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}"` : `:log info "${c} (${label}) terpasang tanpa NETMAP"`,
   ];

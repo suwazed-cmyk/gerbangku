@@ -141,6 +141,7 @@ cetak_script_mikrotik() {
     echo "/ip route remove [find where comment=\"$n\"]"
     echo "/ip firewall nat remove [find where comment=\"$n\"]"
     echo "/ip firewall nat remove [find where comment~\"^$n - \"]"
+    echo "/ip firewall filter remove [find where comment=\"$n\"]"
     echo "/ip firewall filter remove [find where comment~\"^$n - \"]"
     echo "/interface list member remove [find where comment=\"$n\"]"
   done <<< "$names"
