@@ -2,6 +2,12 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.3.0
+- Perangkat WireGuard (HP, laptop, PC): scan QR atau unduh .conf, hanya untuk remote, bisa membuka semua router
+- Opsi NETMAP per router: matikan bila hanya routernya yang perlu diremote
+- Jaringan VPN dibagi: router, perangkat WireGuard, lalu pool dinamis L2TP
+- Mode English diterjemahkan di seluruh tampilan panel
+
 ## 0.2.0
 - Rentang IP virtual dipilih dari daftar (kelas A/B/C atau custom, 16 sampai 254 router), di wizard dan Pengaturan → Jaringan
 - Rentang yang bentrok dengan jaringan VPS, jaringan VPN, atau LAN router ditolak; script MikroTik juga memeriksa dan berhenti dengan pesan GAGAL
