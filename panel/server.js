@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -131,8 +131,9 @@ function tunnelCfg(net) {
     poolEnd: intToIp(t.net + t.size - 2),
   };
 }
+// Jaringan VPN diambil dari bagian akhir blok IP virtual, jadi cukup satu pengaturan
 function tun(d) {
-  return tunnelCfg((d && d.settings && d.settings.tunnelNet) || DEFAULT_TUNNEL_NET);
+  return tunnelCfg(vcfg(d).vpn.text);
 }
 // ---------- Rentang IP virtual ----------
 // Semua router mendapat IP virtual dari satu rentang. MikroTik cukup punya satu route ke
@@ -160,11 +161,15 @@ function vRange(base, size) {
   if (!pre || n === null) return null;
   return parseCidr(`${intToIp(n)}/${pre}`);
 }
+// Blok = route di MikroTik: /16 untuk kelas A/B, /19 untuk 192.168.x. Rentang selalu dimulai dari awal blok.
 function vBlock(range) {
   const bp = vIsC(range) ? 19 : 16;
-  const bs = Math.pow(2, 32 - bp);
-  if (range.prefix >= bp && range.net % bs === 0) return parseCidr(`${intToIp(range.net)}/${bp}`);
-  return range;
+  return parseCidr(`${intToIp(range.net)}/${bp}`);
+}
+// Jaringan VPN = /24 terakhir blok (254 router: /23 terakhir supaya slot router VPN cukup)
+function vVpn(block, size) {
+  const pre = size === 254 ? 23 : 24;
+  return parseCidr(`${intToIp(block.net + block.size - Math.pow(2, 32 - pre))}/${pre}`);
 }
 function vcfg(d) {
   const v = (d && d.settings && d.settings.virtual) || DEFAULT_VIRTUAL;
@@ -176,10 +181,11 @@ function vcfg(d) {
   }
   const block = vBlock(range);
   const base = intToIp(range.net);
-  return { base, size, range, block, text: range.text, blockText: block.text, custom: !VIRTUAL_CHOICES.includes(base), start: range.net, end: range.net + range.size - 1 };
+  const vpn = vVpn(block, size);
+  return { base, size, range, block, vpn, text: range.text, blockText: block.text, custom: !VIRTUAL_CHOICES.includes(base), start: range.net, end: Math.min(range.net + range.size, vpn.net) - 1 };
 }
 function vLimit(V) {
-  return V.range.net + Math.min(V.size * 256, V.range.size);
+  return Math.min(V.range.net + V.size * 256, V.range.net + V.range.size, (V.vpn || vVpn(vBlock(V.range), V.size)).net);
 }
 // Subnet IP virtual yang masih kosong untuk LAN berukuran /prefix
 function vFreeList(d, prefix, opt) {
@@ -262,26 +268,72 @@ function vCheck(d, base, size, nets) {
   const n = ipToInt(String(base || "").trim());
   if (n === null) return { error: "Alamat rentang tidak valid. Contoh: 10.11.0.0" };
   const r = parseCidr(`${intToIp(n)}/${VIRTUAL_SIZES[size]}`);
-  if (vIsC(r) && size > 32) return { error: "Rentang 192.168.x paling banyak 32 router." };
-  if (!r.aligned) return { error: `Untuk ${size} router alamat harus dimulai dari ${intToIp(r.net)} (kelipatan /${r.prefix}).` };
   if (!isPrivateCidr(r)) return { error: "Rentang IP virtual harus IP private: 10.x, 172.16-31.x, atau 192.168.x." };
+  if (vIsC(r) && size > 16) return { error: "Rentang 192.168.x paling banyak 16 router (sisa bloknya untuk jaringan VPN)." };
+  const bp = vIsC(r) ? 19 : 16;
+  const bs = Math.pow(2, 32 - bp);
+  if (n % bs !== 0) return { error: `Alamat harus awal blok /${bp}, misalnya ${intToIp(n - (n % bs))}.` };
   const b = vBlock(r);
-  const T = tun(d);
-  if (overlap(b, T.cidr)) return { error: `Bentrok dengan jaringan VPN ${T.net}.` };
+  const vpn = vVpn(b, size);
   const z = ztCfg(d);
   const zs = z && parseCidr(z.subnet);
   if (zs && overlap(b, zs)) return { error: `Bentrok dengan jaringan ZeroTier ${z.subnet}.` };
-  if (overlap(r, CGNAT)) return { error: "Bentrok dengan 100.64.0.0/10 (CGNAT)." };
-  for (const x of nets || []) if (overlap(r, x.cidr)) return { error: `Dipakai VPS: ${x.text} di ${x.dev}.` };
+  for (const x of nets || []) {
+    if (overlap(r, x.cidr)) return { error: `Dipakai VPS: ${x.text} di ${x.dev}.` };
+    if (overlap(vpn, x.cidr)) return { error: `Jaringan VPN ${vpn.text} dipakai VPS: ${x.text} di ${x.dev}.` };
+  }
   for (const s of d.sites) {
     const c = parseCidr(s.realSubnet);
     if (c && overlap(r, c)) return { error: `Bentrok dengan LAN router "${s.name}" (${s.realSubnet}).` };
+    if (c && overlap(vpn, c)) return { error: `Jaringan VPN ${vpn.text} bentrok dengan LAN router "${s.name}" (${s.realSubnet}).` };
   }
-  if (d.sites.length && !vRemap(d, { range: r, size })) return { error: `Tidak muat untuk ${d.sites.length} router yang sudah ada. Pilih jumlah router yang lebih besar.` };
+  if (d.sites.length && !vRemap(d, { range: r, size, vpn })) return { error: `Tidak muat untuk ${d.sites.length} router yang sudah ada. Pilih jumlah router yang lebih besar.` };
+  const T = tunnelCfg(vpn.text);
+  if (d.sites.length > T.last - T.first + 1) return { error: `Jaringan VPN ${vpn.text} hanya muat ${T.last - T.first + 1} router.` };
+  if ((d.devices || []).length > T.devLast - T.devFirst + 1) return { error: `Jaringan VPN ${vpn.text} hanya muat ${T.devLast - T.devFirst + 1} perangkat WireGuard.` };
   const warns = [];
-  for (const t of COMMON_LANS) if (overlap(r, parseCidr(t))) warns.push(`${t} sering dipakai sebagai LAN router. Pastikan tidak ada router yang memakainya.`);
+  for (const t of COMMON_LANS) if (overlap(r, parseCidr(t)) || overlap(vpn, parseCidr(t))) warns.push(`${t} sering dipakai sebagai LAN router. Pastikan tidak ada router yang memakainya.`);
   for (const x of nets || []) if (overlap(b, x.cidr)) warns.push(`Route ${b.text} di MikroTik juga mencakup ${x.text} milik VPS (${x.dev}). Aman selama IP virtual tidak memakai bagian itu.`);
-  return { range: r, block: b, size, warns };
+  return { range: r, block: b, vpn, size, warns };
+}
+// Pindahkan IP VPN router dan perangkat ke jaringan VPN baru dengan nomor host yang sama bila muat
+function remapTunnel(d, oldT, nt) {
+  const used = new Set();
+  const pending = [];
+  for (const site of d.sites) {
+    const cand = nt.cidr.net + (ipToInt(site.tunnelIp) - oldT.cidr.net);
+    if (cand >= nt.first && cand <= nt.last && !used.has(cand)) {
+      used.add(cand);
+      site.tunnelIp = intToIp(cand);
+    } else pending.push(site);
+  }
+  for (const site of pending) {
+    let n = nt.first;
+    while (used.has(n)) n++;
+    used.add(n);
+    site.tunnelIp = intToIp(n);
+  }
+  for (const site of d.sites) {
+    if (isWg(site)) {
+      site.wgIp = site.tunnelIp;
+      site.wgStale = true;
+    }
+    if (site.installedAt) site.netStale = true;
+  }
+  const dUsed = new Set();
+  const devs = d.devices || [];
+  for (const x of devs) {
+    const cand = nt.devFirst + (ipToInt(x.ip) - oldT.devFirst);
+    x.ip = cand >= nt.devFirst && cand <= nt.devLast && !dUsed.has(cand) ? intToIp(cand) : "";
+    if (x.ip) dUsed.add(cand);
+    x.stale = true;
+  }
+  for (const x of devs.filter((y) => !y.ip)) {
+    let n = nt.devFirst;
+    while (dUsed.has(n)) n++;
+    dUsed.add(n);
+    x.ip = intToIp(n);
+  }
 }
 // Simpan rentang baru; IP virtual router dipindah dengan urutan yang sama
 async function setVirtual(d, v) {
@@ -289,8 +341,8 @@ async function setVirtual(d, v) {
   const chk = vCheck(d, v && v.base, v && v.size, nets);
   if (chk.error) return chk;
   const old = vcfg(d);
-  if (old.range.text === chk.range.text && old.size === chk.size && d.settings.virtual) return { changed: false, warns: chk.warns };
-  const map = vRemap(d, { range: chk.range, size: chk.size });
+  if (old.range.text === chk.range.text && old.size === chk.size && d.settings.virtual && !d.settings.tunnelNet) return { changed: false, warns: chk.warns };
+  const map = vRemap(d, { range: chk.range, size: chk.size, vpn: chk.vpn });
   const removed = [];
   let stale = 0;
   for (const s of d.sites) {
@@ -305,12 +357,17 @@ async function setVirtual(d, v) {
     }
   }
   if (old.block.text !== chk.block.text) for (const x of d.devices || []) x.stale = true;
+  const oldT = tun(d);
   d.settings.virtual = { base: intToIp(chk.range.net), size: chk.size };
-  return { changed: true, removed, stale, warns: chk.warns, from: old.text, to: chk.range.text };
+  delete d.settings.tunnelNet;
+  const nt = tun(d);
+  const tunnelChanged = oldT.net !== nt.net;
+  if (tunnelChanged) remapTunnel(d, oldT, nt);
+  return { changed: true, removed, stale, warns: chk.warns, from: old.text, to: chk.range.text, tunnelChanged, vpnFrom: oldT.net, vpnTo: nt.net };
 }
 function vView(d) {
   const V = vcfg(d);
-  return { base: V.base, size: V.size, range: V.text, block: V.blockText, custom: V.custom, cls: vClass(V.range), used: d.sites.length, free: vFreeList(d, 24).length };
+  return { base: V.base, size: V.size, range: V.text, block: V.blockText, vpn: V.vpn.text, custom: V.custom, cls: vClass(V.range), used: d.sites.length, free: vFreeList(d, 24).length };
 }
 // ---------- Rentang patch GenieACS (dikelola panel) ----------
 // GenieACS memakai IP pengirim untuk Summon hanya bila IP itu ada di rentang ini.
@@ -806,11 +863,15 @@ function mtCheckLines(st) {
   const V = st.virt;
   const skipIf = MT_IFACES.map((n) => `$ifc != "${n}"`).join(" && ");
   const skipCm = (st.brands || [st.brand]).map((n) => `$cm != "${n}"`).join(" && ");
-  const hit = `(($x->0) <= $gbkE) && ($gbkS <= ($x->1))`;
+  // Route otomatis dari interface VPN panel sendiri (pemasangan ulang) tidak dihitung bentrok
+  const skipGw = "(" + MT_IFACES.map((n) => `[:typeof [:find $gw "${n}"]] = "nil"`).join(" && ") + ")";
+  const hit = `((($x->0) <= $gbkE) && ($gbkS <= ($x->1))) || ((($x->0) <= $gbkVE) && ($gbkVS <= ($x->1)))`;
   return [
-    `# Pemeriksaan: rentang IP virtual ${V.text} tidak boleh sudah dipakai di router ini`,
+    `# Pemeriksaan: rentang IP virtual ${V.text} dan jaringan VPN ${V.vpn.text} tidak boleh sudah dipakai di router ini`,
     `:local gbkS ${V.start}`,
     `:local gbkE ${V.end}`,
+    `:local gbkVS ${V.vpn.net}`,
+    `:local gbkVE ${V.vpn.net + V.vpn.size - 1}`,
     `:local err ""`,
     `:local span do={`,
     `:local s [:tostr $1]`,
@@ -845,8 +906,9 @@ function mtCheckLines(st) {
     `}`,
     `:foreach i in=[/ip route find] do={`,
     `:local cm [/ip route get $i comment]`,
+    `:local gw [:tostr [/ip route get $i gateway]]`,
     `:local dst [:tostr [/ip route get $i dst-address]]`,
-    `:if ((${skipCm}) && $dst != "0.0.0.0/0" && $dst != "") do={`,
+    `:if ((${skipCm}) && ${skipGw} && $dst != "0.0.0.0/0" && $dst != "") do={`,
     `:local x [$span $dst]`,
     `:if (${hit}) do={ :set err ("route " . $dst) }`,
     `}`,
@@ -863,16 +925,16 @@ function mtWrap(s, st, label, req, body) {
     ...(req ? [`#  Syarat: ${req}`] : []),
     s.netmap === false ? `#  NETMAP mati: hanya router ini yang diremote` : `#  LAN ${s.realSubnet} terlihat sebagai IP virtual ${s.virtualSubnet}`,
     `#  Paste semua baris ini di Winbox > New Terminal, lalu Enter.`,
-    `#  Aman dijalankan ulang. Bila rentang IP virtual ${V.text} sudah`,
-    `#  dipakai di router ini, script berhenti dengan pesan GAGAL dan`,
-    `#  tidak mengubah apa pun.`,
+    `#  Aman dijalankan ulang. Bila rentang IP virtual ${V.text} atau`,
+    `#  jaringan VPN ${V.vpn.text} sudah dipakai di router ini, script`,
+    `#  berhenti dengan pesan GAGAL dan tidak mengubah apa pun.`,
     `# ================================================================`,
     `{`,
     ...mtCheckLines(st),
     `:if ($err != "") do={`,
-    `:put ("GAGAL: rentang IP virtual ${V.text} bentrok dengan " . $err)`,
+    `:put ("GAGAL: rentang IP virtual ${V.text} / jaringan VPN ${V.vpn.text} bentrok dengan " . $err)`,
     `:put "Tidak ada yang diubah. Ganti rentang IP virtual di panel (Pengaturan > Jaringan), lalu salin script yang baru."`,
-    `:log error ("${c} GAGAL: rentang IP virtual ${V.text} bentrok dengan " . $err)`,
+    `:log error ("${c} GAGAL: rentang IP virtual ${V.text} / jaringan VPN ${V.vpn.text} bentrok dengan " . $err)`,
     `} else={`,
     ...body,
     `}`,
@@ -928,8 +990,7 @@ function mikrotikScriptZt(s, st) {
     `# Gabung ke jaringan ZeroTier VPS (${nw})`,
     `/zerotier enable zt1`,
     `/zerotier interface add name=${ZT_IFACE_MT} network=${nw} instance=zt1 allow-managed=yes disabled=no comment="${c}"`,
-    `# Route: jaringan VPN ${st.tun.net} dan IP virtual semua router (${st.virt.blockText}) lewat VPS`,
-    `/ip route add dst-address=${st.tun.net} gateway=${vps} comment="${c}"`,
+    `# Route: jaringan VPN dan IP virtual semua router (${st.virt.blockText}) lewat VPS`,
     `/ip route add dst-address=${st.virt.blockText} gateway=${vps} comment="${c}"`,
     ...mtCommon(s, st, ZT_IFACE_MT, "ZeroTier"),
     ...(s.joinKey && st.panelUrl
@@ -951,9 +1012,9 @@ function mikrotikScriptWg(s, st) {
     ...cleanupLines(st, "route"),
     `# Interface WireGuard ke VPS ${ep}:${w.port || 51820}`,
     `/interface wireguard add name=${WG_IFACE_MT} private-key="${s.wgPriv || "KUNCI_ROUTER"}" mtu=1420 comment="${c}"`,
-    `/interface wireguard peers add interface=${WG_IFACE_MT} public-key="${w.pub || "KUNCI_VPS"}" endpoint-address=${ep} endpoint-port=${w.port || 51820} allowed-address=${st.tun.net},${st.virt.blockText} persistent-keepalive=25s comment="${c}"`,
+    `/interface wireguard peers add interface=${WG_IFACE_MT} public-key="${w.pub || "KUNCI_VPS"}" endpoint-address=${ep} endpoint-port=${w.port || 51820} allowed-address=${st.virt.blockText} persistent-keepalive=25s comment="${c}"`,
     `/ip address add address=${s.wgIp || s.tunnelIp}/${st.tun.cidr.prefix} interface=${WG_IFACE_MT} comment="${c}"`,
-    `# Route: IP virtual semua router (${st.virt.blockText}) lewat VPS`,
+    `# Route: jaringan VPN dan IP virtual semua router (${st.virt.blockText}) lewat VPS`,
     `/ip route add dst-address=${st.virt.blockText} gateway=${WG_IFACE_MT} comment="${c}"`,
     ...mtCommon(s, st, WG_IFACE_MT, "WireGuard"),
   ];
@@ -971,8 +1032,7 @@ function mikrotikScript(s, st) {
     ...cleanupLines(st, "route"),
     st.useIpsec ? `# Sambungan L2TP/IPsec ke VPS ${ep}` : `# Sambungan L2TP ke VPS ${ep} (tanpa IPsec)`,
     `/interface l2tp-client add name=${L2TP_IFACE_MT} connect-to=${ep} user="${s.username}" password="${s.password}"${ipsec} add-default-route=no disabled=no comment="${c}"`,
-    `# Route: jaringan VPN ${st.tun.net} dan IP virtual semua router (${st.virt.blockText}) lewat VPS`,
-    `/ip route add dst-address=${st.tun.net} gateway=${L2TP_IFACE_MT} comment="${c}"`,
+    `# Route: jaringan VPN dan IP virtual semua router (${st.virt.blockText}) lewat VPS`,
     `/ip route add dst-address=${st.virt.blockText} gateway=${L2TP_IFACE_MT} comment="${c}"`,
     ...mtCommon(s, st, L2TP_IFACE_MT, st.useIpsec ? "L2TP/IPsec" : "L2TP"),
   ];
@@ -1971,7 +2031,7 @@ function devAllocIp(d, except) {
   return null;
 }
 function devAllowed(d) {
-  const list = [tun(d).net, vcfg(d).blockText];
+  const list = [vcfg(d).blockText];
   const z = ztCfg(d);
   if (z && z.subnet) list.push(z.subnet);
   return list;
@@ -5698,7 +5758,7 @@ async function handleApi(req, res, url) {
     const nets = await vpsNets();
     const res1 = (base, sz) => {
       const c = vCheck(d, base, sz, nets);
-      return c.error ? { ok: false, error: c.error } : { ok: true, range: c.range.text, block: c.block.text, warns: c.warns };
+      return c.error ? { ok: false, error: c.error } : { ok: true, range: c.range.text, block: c.block.text, vpn: c.vpn.text, warns: c.warns };
     };
     const choices = VIRTUAL_CHOICES.map((b) => Object.assign({ base: b, cls: vClass(parseCidr(b + "/32")) }, res1(b, size)));
     const out = { cur: vView(d), size, sizes: Object.keys(VIRTUAL_SIZES).map(Number), choices, nets: nets.map((x) => ({ net: x.text, dev: x.dev })), vpn: tun(d).net };
@@ -5724,9 +5784,11 @@ async function handleApi(req, res, url) {
     if (r.error) return send(res, 400, { error: r.error });
     if (!r.changed) return send(res, 200, { ok: true, changed: false });
     saveData(d);
-    logActivity(req, "Rentang IP virtual diganti", `${r.from} → ${r.to}${r.stale ? ` · ${r.stale} router perlu pasang ulang script` : ""}`);
+    logActivity(req, "Rentang IP virtual diganti", `${r.from} → ${r.to} · jaringan VPN ${r.vpnTo}${r.stale ? ` · ${r.stale} router perlu pasang ulang script` : ""}`);
+    if (r.tunnelChanged) syncXl2tpd(d);
     await applyAll(d, r.removed);
-    return send(res, 200, { ok: true, changed: true, stale: r.stale, warns: r.warns });
+    if (r.tunnelChanged) await restartXl2tpd();
+    return send(res, 200, { ok: true, changed: true, stale: d.sites.filter((x) => x.netStale).length, warns: r.warns, vpn: r.vpnTo });
   }
 
   // --- Alamat VPS: IP otomatis, atau domain custom yang sudah mengarah ke VPS ini ---
@@ -6912,74 +6974,15 @@ async function handleApi(req, res, url) {
       d.settings.timezone = body.timezone;
     }
     let tunnelChanged = false;
-    if (body.tunnelNet !== undefined && String(body.tunnelNet).trim() !== tun(d).net) {
-      const t = parseCidr(body.tunnelNet);
-      if (!t) return send(res, 400, { error: "Jaringan VPN tidak valid. Contoh: 172.21.21.0/24" });
-      if (!t.aligned) return send(res, 400, { error: `Tulis dari alamat awalnya. Mungkin maksud Anda ${t.text}` });
-      if (t.prefix < 16 || t.prefix > 28) return send(res, 400, { error: "Ukuran jaringan VPN harus antara /16 sampai /28." });
-      const priv = [parseCidr("10.0.0.0/8"), parseCidr("172.16.0.0/12"), parseCidr("192.168.0.0/16"), parseCidr("100.64.0.0/10")];
-      if (!priv.some((x) => t.net >= x.net && t.net + t.size <= x.net + x.size))
-        return send(res, 400, { error: "Jaringan VPN harus memakai IP privat (10.x, 172.16-31.x, 192.168.x, atau 100.64-127.x)." });
-      if (overlap(t, vcfg(d).block)) return send(res, 400, { error: `Bentrok dengan rentang IP virtual ${vcfg(d).blockText}.` });
-      const ztc = ztCfg(d);
-      if (ztc && overlap(t, parseCidr(ztc.subnet))) return send(res, 400, { error: `Bentrok dengan jaringan ZeroTier ${ztc.subnet}.` });
-      for (const o of d.sites) {
-        if (overlap(t, parseCidr(o.realSubnet))) return send(res, 400, { error: `Bentrok dengan LAN router "${o.name}" (${o.realSubnet}).` });
-        if (overlap(t, parseCidr(o.virtualSubnet))) return send(res, 400, { error: `Bentrok dengan IP virtual router "${o.name}" (${o.virtualSubnet}).` });
-      }
-      const nt = tunnelCfg(t.text);
-      const slots = nt.last - nt.first + 1;
-      if (d.sites.length > slots) return send(res, 400, { error: `Terlalu kecil: hanya ${slots} slot, padahal ada ${d.sites.length} router.` });
-      // Pertahankan nomor host lama jika masih muat, sisanya diberi nomor baru
-      const oldT = tun(d);
-      const used = new Set();
-      const pending = [];
-      for (const site of d.sites) {
-        const cand = t.net + (ipToInt(site.tunnelIp) - oldT.cidr.net);
-        if (cand >= nt.first && cand <= nt.last && !used.has(cand)) {
-          used.add(cand);
-          site.tunnelIp = intToIp(cand);
-        } else pending.push(site);
-      }
-      for (const site of pending) {
-        let n = nt.first;
-        while (used.has(n)) n++;
-        used.add(n);
-        site.tunnelIp = intToIp(n);
-      }
-      for (const site of d.sites) {
-        if (isWg(site)) {
-          site.wgIp = site.tunnelIp;
-          site.wgStale = true;
-        }
-        if (site.installedAt) site.netStale = true;
-      }
-      const devs = d.devices || [];
-      if (devs.length > nt.devLast - nt.devFirst + 1) return send(res, 400, { error: `Terlalu kecil: hanya ${nt.devLast - nt.devFirst + 1} slot perangkat WireGuard, padahal ada ${devs.length} perangkat.` });
-      const dUsed = new Set();
-      for (const x of devs) {
-        const cand = nt.devFirst + (ipToInt(x.ip) - oldT.devFirst);
-        x.ip = cand >= nt.devFirst && cand <= nt.devLast && !dUsed.has(cand) ? intToIp(cand) : "";
-        if (x.ip) dUsed.add(cand);
-        x.stale = true;
-      }
-      for (const x of devs.filter((y) => !y.ip)) {
-        let n = nt.devFirst;
-        while (dUsed.has(n)) n++;
-        dUsed.add(n);
-        x.ip = intToIp(n);
-      }
-      logs.push(["Jaringan VPN diganti", `${oldT.net} → ${t.text}`]);
-      d.settings.tunnelNet = t.text;
-      tunnelChanged = true;
-    }
+    if (body.tunnelNet !== undefined && String(body.tunnelNet).trim() !== tun(d).net) return send(res, 400, { error: "Jaringan VPN mengikuti rentang IP virtual. Ganti rentang IP virtual di Pengaturan → Jaringan." });
     let virtRemoved = null;
     if (body.virtual !== undefined) {
       const r = await setVirtual(d, body.virtual || {});
       if (r.error) return send(res, 400, { error: r.error });
       if (r.changed) {
         virtRemoved = r.removed;
-        logs.push(["Rentang IP virtual diganti", `${r.from} → ${r.to}${r.stale ? ` · ${r.stale} router perlu pasang ulang script` : ""}`]);
+        tunnelChanged = r.tunnelChanged;
+        logs.push(["Rentang IP virtual diganti", `${r.from} → ${r.to} · jaringan VPN ${r.vpnTo}${r.stale ? ` · ${r.stale} router perlu pasang ulang script` : ""}`]);
       }
     }
     if (body.newPassword !== undefined) {
@@ -7095,6 +7098,38 @@ if (process.argv[2] === "--set-password") {
         delete d.settings.wg.vpsIp;
       }
       d.v3 = true;
+      saveData(d);
+    }
+    // 0.4.0: jaringan VPN diambil dari akhir blok IP virtual; rentang harus dimulai dari awal blok
+    if (!d.v4) {
+      d.settings = d.settings || {};
+      const oldT = tunnelCfg(d.settings.tunnelNet || DEFAULT_TUNNEL_NET);
+      const nets = await vpsNets();
+      const V = vcfg(d);
+      if (vCheck(d, V.base, V.size, nets).error) {
+        let pick = null;
+        for (const size of [V.size, 32, 64, 128, 254]) {
+          const b = VIRTUAL_CHOICES.find((x) => !vCheck(d, x, size, nets).error);
+          if (b) {
+            pick = { base: b, size };
+            break;
+          }
+        }
+        if (pick) {
+          const map = vRemap(d, { range: vRange(pick.base, pick.size), size: pick.size }) || {};
+          for (const s of d.sites) {
+            if (map[s.id] && map[s.id] !== s.virtualSubnet) {
+              s.virtualSubnet = map[s.id];
+              if (s.installedAt) s.netStale = true;
+            }
+          }
+          d.settings.virtual = pick;
+        }
+      }
+      delete d.settings.tunnelNet;
+      const nt = tun(d);
+      if (nt.net !== oldT.net) remapTunnel(d, oldT, nt);
+      d.v4 = true;
       saveData(d);
     }
     let keys = false;

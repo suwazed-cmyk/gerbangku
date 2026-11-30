@@ -43,6 +43,8 @@ panel_get() {
     let d = {};
     try { d = require(process.argv[1]); } catch (e) { process.exit(0); }
     const s = d.settings || {};
+    // Jaringan VPN = akhir blok IP virtual (.1 = VPS)
+    const vpnLocal = () => { const V = s.virtual || { base: "10.11.0.0", size: 32 }; const p = String(V.base).split(".").map(Number); return p[0] === 192 ? `${p[0]}.${p[1]}.${p[2] + 31}.1` : `${p[0]}.${p[1]}.${Number(V.size) === 254 ? 254 : 255}.1`; };
     const cf = s.cloudflare || {};
     const k = process.argv[2];
     let v = "";
@@ -56,16 +58,12 @@ panel_get() {
     else if (k === "stdHttps") v = String(s.stdHttps || 443);
     else if (k === "ztNet") v = s.zt && s.zt.nwid ? `${s.zt.name || s.zt.nwid} (${s.zt.subnet || "-"})` : "";
     else if (k === "wgOn") v = s.addons && s.addons.wireguard && s.addons.wireguard.installed ? "1" : "";
-    else if (k === "wgNet") v = s.wg ? `${s.wg.subnet} · VPS ${s.wg.vpsIp} · UDP ${s.wg.port}` : "";
+    else if (k === "wgNet") v = s.wg ? `VPS ${vpnLocal()} · UDP ${s.wg.port || 51820}` : "";
     else if (k === "wgPort") v = s.wg ? String(s.wg.port || 51820) : "";
     else if (k === "wgSites") v = String((d.sites || []).filter((x) => x.transport === "wg").length);
     else if (k === "healthOn") v = !s.health || s.health.enabled !== false ? `tiap ${(s.health && s.health.days) || 7} hari jam ${(s.health && s.health.time) || "08:00"}` : "nonaktif";
     else if (k === "idleMin") v = String((s.security && s.security.idleMin) || 60);
-    else if (k === "tunnelLocal") {
-      const net = s.tunnelNet || "172.21.21.0/24";
-      const p = net.split("/")[0].split(".").map(Number);
-      v = p.length === 4 ? `${p[0]}.${p[1]}.${p[2]}.${p[3] + 1}` : "172.21.21.1";
-    } else if (k === "hasAdmin") v = d.admin && d.admin.hash ? "1" : "";
+    else if (k === "tunnelLocal") v = vpnLocal(); else if (k === "hasAdmin") v = d.admin && d.admin.hash ? "1" : "";
     process.stdout.write(String(v));
   ' "$PANEL_DATA" "$1" 2>/dev/null
 }
@@ -156,7 +154,7 @@ if [ -f "$GENIE_ENV" ] || svc_exists genieacs-cwmp; then
   line "Layanan" "$st"
   line "MongoDB" "$(badge "$(svc_state mongod)")"
   line "Alamat web" "${GREEN}${GENIE_URL}${NC}"
-  TUN_LOCAL="$(panel_get tunnelLocal)"; TUN_LOCAL="${TUN_LOCAL:-172.21.21.1}"
+  TUN_LOCAL="$(panel_get tunnelLocal)"; TUN_LOCAL="${TUN_LOCAL:-10.11.255.1}"
   line "URL ACS di ONT" "http://${TUN_LOCAL}:${CWMP_PORT}  (lewat VPN, ACS user/pass kosong)"
   CIDR="$(grep -oP '^GENIEACS_CR_USE_REMOTE_ADDRESS=\K.*' "$GENIE_ENV" 2>/dev/null)"
   if [ -n "$CIDR" ]; then

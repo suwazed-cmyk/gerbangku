@@ -2,6 +2,12 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.0
+- Satu pengaturan jaringan: IP virtual dari awal blok, jaringan VPN otomatis dari akhir blok (contoh 10.11.0.0/16 → VPN 10.11.255.0/24)
+- MikroTik cukup satu route untuk VPN dan IP virtual; script juga memeriksa bentrok jaringan VPN
+- Daftar IP virtual di form router dijelaskan: ukurannya mengikuti subnet LAN
+- Panel lama dipindah otomatis ke jaringan VPN baru; pasang ulang script di router dan scan ulang QR perangkat
+
 ## 0.3.0
 - Perangkat WireGuard (HP, laptop, PC): scan QR atau unduh .conf, hanya untuk remote, bisa membuka semua router
 - Opsi NETMAP per router: matikan bila hanya routernya yang perlu diremote

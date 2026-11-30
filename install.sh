@@ -30,8 +30,8 @@ REPO_DIR_DEFAULT="/root/gerbangku"
 NODE_MAJOR="22"
 LOG="/var/log/gerbangku-install.log"
 INFO="/root/gerbangku-info.txt"
-VPN_NET_LOCAL="172.21.21.1"
-VPN_POOL="172.21.21.128-172.21.21.254"
+VPN_NET_LOCAL="10.11.255.1"
+VPN_POOL="10.11.255.192-10.11.255.254"
 
 main() {
   set -uo pipefail

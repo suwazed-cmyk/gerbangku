@@ -100,7 +100,7 @@ hapus_layanan_panel() {
   systemctl daemon-reload 2>/dev/null || true
   LO_IP=""
   if [ -f "$DATA" ]; then
-    LO_IP="$(node -e 'try{const d=require(process.argv[1]);if(!(d.settings&&d.settings.zt))process.exit();const n=((d.settings&&d.settings.tunnelNet)||"172.21.21.0/24").split("/")[0].split(".").map(Number);n[3]+=1;console.log(n.join("."))}catch(e){}' "$DATA" 2>/dev/null)"
+    LO_IP="$(node -e 'try{const d=require(process.argv[1]);if(!(d.settings&&d.settings.zt))process.exit();const V=d.settings.virtual||{base:"10.11.0.0",size:32};const p=String(V.base).split(".").map(Number);console.log(p[0]===192?p[0]+"."+p[1]+"."+(p[2]+31)+".1":p[0]+"."+p[1]+"."+(Number(V.size)===254?254:255)+".1")}catch(e){}' "$DATA" 2>/dev/null)"
     cp "$DATA" "/root/backup-gerbangku-$STAMP.json"
     chmod 600 "/root/backup-gerbangku-$STAMP.json"
     ok "Data panel dibackup ke /root/backup-gerbangku-$STAMP.json"
