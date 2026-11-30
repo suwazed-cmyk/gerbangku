@@ -1349,6 +1349,11 @@ const I18N = {
     "Nama panel 2-30 karakter: huruf, angka, spasi, - atau _.": "Panel name: 2-30 characters, letters, numbers, spaces, - or _.", "Password minimal 8 karakter.": "Password must be at least 8 characters.",
     "Kedua password tidak sama.": "The passwords do not match.", "Jaringan VPN tidak valid. Contoh: 172.21.21.0/24": "Invalid VPN network. Example: 172.21.21.0/24", "Format salah. Contoh: 172.21.21.0/24": "Wrong format. Example: 172.21.21.0/24",
     "Bahasa tampilan": "Display language", "Simpan": "Save",
+    "IP virtual": "Virtual IP", "Jumlah router": "Number of routers", "Rentang IP virtual": "Virtual IP range", "router": "routers", "Memuat…": "Loading…", "contoh": "e.g.",
+    "Kelas A (10.x)": "Class A (10.x)", "Kelas B (172.16-31.x)": "Class B (172.16-31.x)", "Kelas C (192.168.x, maks. 32 router)": "Class C (192.168.x, max. 32 routers)", "Custom…": "Custom…",
+    "perhatian": "warning", "bentrok": "conflict", "Perhatian": "Warning", "Rentang": "Range", "Route di MikroTik": "Route on MikroTik", "Subnet per router": "Subnet per router", "Pilih rentang.": "Choose a range.",
+    "Isi alamat awal rentang, contoh 10.50.0.0": "Enter the range start address, e.g. 10.50.0.0", "Pilih rentang IP virtual yang tidak bentrok.": "Choose a virtual IP range without conflicts.",
+    "Setiap router mendapat satu subnet IP virtual dari rentang ini, sehingga LAN yang sama di banyak router tetap bisa dibuka. Pilih rentang yang tidak dipakai LAN router Anda.": "Each router gets one virtual IP subnet from this range, so identical LANs on many routers can still be reached. Choose a range none of your router LANs use.",
   },
 };
 let LANG = "id";
@@ -1469,7 +1474,7 @@ function fmtDur(ms) {
 }
 function pct(v) { if (v == null) return "—"; return (v >= 99.995 ? "100" : v.toFixed(v >= 99 ? 2 : 1)).replace(".", ",") + "%"; }
 const pctCls = (v) => (v == null || v >= 99 ? "" : v >= 95 ? "warn" : "bad");
-function genieOk(v) { if (!v) return false; const x = v.toLowerCase(); return ["all", "true", "1", "yes"].includes(x) || v.split(",").map((t) => t.trim()).includes("10.100.0.0/14"); }
+function genieOk(v) { if (!v) return false; const x = v.toLowerCase(); return ["all", "true", "1", "yes"].includes(x) || v.split(",").map((t) => t.trim()).includes((STATE.settings && STATE.settings.virtualPool) || ""); }
 
 /* ================= Tema ================= */
 function applyTheme(t) {
@@ -1801,6 +1806,7 @@ function issues() {
     list.push({ t: `${off.length} router terputus`, d: names.slice(0, 4).join(", ") + (names.length > 4 ? ` dan ${names.length - 4} lainnya` : ""), go: "#/router/terputus" });
   }
   if (s.zt && s.zt.checkError) list.push({ t: "Jaringan ZeroTier bermasalah", d: s.zt.checkError, go: "#/zerotier" });
+  for (const x of STATE.sites.filter((y) => y.netStale && !y.wgStale && !y.ztStale)) list.push({ t: `${x.name}: pasang ulang script MikroTik`, d: "Rentang IP virtual, jaringan VPN, atau isi script berubah. Salin script terbaru ke MikroTik.", go: `#/router/${x.id}/script` });
   for (const x of STATE.sites.filter((y) => y.wgStale && y.transport === "wg")) list.push({ t: `${x.name}: pasang ulang script WireGuard`, d: "Port, rentang, atau kunci WireGuard berubah. Salin script terbaru ke MikroTik.", go: `#/router/${x.id}/script` });
   for (const x of STATE.sites.filter((y) => y.ztStale && y.transport === "zt")) list.push({ t: `${x.name}: pasang ulang script ZeroTier`, d: "IP ZeroTier VPS berubah. Salin script terbaru ke MikroTik.", go: `#/router/${x.id}/script` });
   const tg = s.telegram || {};
@@ -1913,7 +1919,7 @@ function rowHtml(x) {
   const [c, t] = stOf(x);
   return `<li><a class="row" href="#/router/${x.id}">
     <span class="dot ${c}"></span>
-    <span class="grow"><span class="nm">${esc(x.name)}</span>${ztTag(x)}${x.note ? `<span class="sb" style="display:block">${esc(x.note)}</span>` : ""}</span>
+    <span class="grow"><span class="nm">${esc(x.name)}</span>${ztTag(x)}${x.netStale || x.wgStale || x.ztStale ? ' <span class="tag gray">pasang ulang script</span>' : ""}${x.note ? `<span class="sb" style="display:block">${esc(x.note)}</span>` : ""}</span>
     <span class="meta">${esc(x.virtualSubnet)}</span>
     <span class="up ${pctCls(x.uptime7)}" title="${x.uptime7 == null ? "" : "Uptime 7 hari"}">${x.uptime7 == null ? "" : pct(x.uptime7)}</span>
     <span class="pill ${c}">${t}</span>
@@ -2048,9 +2054,10 @@ const TR_DESC = {
 };
 // Baris MikroTik untuk menghapus jalur lama saja (route, NAT, dan firewall diganti oleh script jalur baru)
 function trRemoveScript(tr) {
-  if (tr === "zt") return `# Hapus jalur ZeroTier lama\n:do { /zerotier interface remove [find where name="zt-acs"] } on-error={}\n:put "Jalur ZeroTier lama dihapus."`;
-  if (tr === "wg") return `# Hapus jalur WireGuard lama\n:do { /ip address remove [find where interface="wg-acs"] } on-error={}\n:do { /interface wireguard peers remove [find where interface="wg-acs"] } on-error={}\n:do { /interface wireguard remove [find where name="wg-acs"] } on-error={}\n:put "Jalur WireGuard lama dihapus."`;
-  return `# Hapus jalur L2TP lama\n:do { /interface l2tp-client remove [find where name="l2tp-acs"] } on-error={}\n:put "Jalur L2TP lama dihapus."`;
+  const safe = (c) => `:do { :local f [:parse "${c.replace(/"/g, '\\"')}"]; $f } on-error={}`;
+  if (tr === "zt") return `# Hapus jalur ZeroTier lama\n${["gbk-zt", "zt-acs"].map((n) => safe(`/zerotier interface remove [find where name="${n}"]`)).join("\n")}\n:put "Jalur ZeroTier lama dihapus."`;
+  if (tr === "wg") return `# Hapus jalur WireGuard lama\n${["gbk-wg", "wg-acs"].map((n) => safe(`/ip address remove [find where interface="${n}"]; /interface wireguard peers remove [find where interface="${n}"]; /interface wireguard remove [find where name="${n}"]`)).join("\n")}\n:put "Jalur WireGuard lama dihapus."`;
+  return `# Hapus jalur L2TP lama\n/interface l2tp-client remove [find where name="gbk-l2tp"]\n/interface l2tp-client remove [find where name="l2tp-acs"]\n:put "Jalur L2TP lama dihapus."`;
 }
 function openTransport(id) {
   const x = site(id); if (!x) return;
@@ -2091,6 +2098,10 @@ function trDoneDialog(x, from, to) {
     `<button class="btn" id="trScript">${ic("code")}Buka tab Script</button><button class="btn pri" data-act="closemodal">Selesai</button>`, { size: "lg" });
   ROUTE_AFTER_CLOSE = true;
   $("#trScript").onclick = () => { ROUTE_AFTER_CLOSE = false; closeModal(); location.hash = `#/router/${x.id}/script`; };
+}
+// Script MikroTik berubah (rentang IP virtual, jaringan VPN, subnet, atau pembaruan panel)
+function netStaleNote(x, style) {
+  return x.netStale && !x.wgStale && !x.ztStale ? `<div class="note warn"${style ? ` style="${style}"` : ""}>${ic("alert")}<div><b>Pasang ulang script MikroTik</b>Rentang IP virtual, jaringan VPN, atau isi script berubah. Salin script terbaru dari tab <a href="#/router/${x.id}/script">Script MikroTik</a> ke MikroTik, lalu klik <a href="#" data-act="netdone" data-id="${x.id}">Sudah dipasang</a>.</div></div>` : "";
 }
 function wgStaleNote(x, style) {
   return x.wgStale ? `<div class="note warn"${style ? ` style="${style}"` : ""}>${ic("alert")}<div><b>Pasang ulang script WireGuard</b>Port, rentang IP, atau kunci WireGuard berubah. Salin script terbaru dari tab <a href="#/router/${x.id}/script">Script MikroTik</a> ke MikroTik, lalu klik <a href="#" data-act="wgdone" data-id="${x.id}">Sudah dipasang</a>.</div></div>` : "";
@@ -2220,8 +2231,8 @@ function fwdForm(x) {
 }
 function tabScript(b, x) {
   b.innerHTML = `
-    ${x.transport === "zt" ? ztStaleNote(x) : x.transport === "wg" ? wgStaleNote(x) : ""}
-    ${x.transport === "wg" ? `<div class="note info">${ic("bolt")}<div><b>Jalur WireGuard</b>Butuh RouterOS v7 (semua jenis router). Script membuat interface <code>wg-acs</code> dengan kunci khusus router ini, lalu tersambung ke VPS lewat UDP ${esc((STATE.settings.wg || {}).port || 51820)}. Pastikan port itu terbuka di firewall provider VPS.</div></div>` : ""}
+    ${netStaleNote(x)}${x.transport === "zt" ? ztStaleNote(x) : x.transport === "wg" ? wgStaleNote(x) : ""}
+    ${x.transport === "wg" ? `<div class="note info">${ic("bolt")}<div><b>Jalur WireGuard</b>Butuh RouterOS v7 (semua jenis router). Script membuat interface <code>gbk-wg</code> dengan kunci khusus router ini, lalu tersambung ke VPS lewat UDP ${esc((STATE.settings.wg || {}).port || 51820)}. Pastikan port itu terbuka di firewall provider VPS.</div></div>` : ""}
     ${x.transport === "zt" ? `<div class="note info">${ic("hub")}<div><b>Jalur ZeroTier</b>Butuh RouterOS v7 dengan paket <code>zerotier</code> (router ARM/ARM64). Script otomatis melaporkan Node ID ke panel, jadi router langsung terpilih. Jika gagal (misalnya MikroTik tidak bisa menjangkau panel), pilih manual lewat <a href="#" data-act="ztpick" data-id="${x.id}">Pilih router yang bergabung</a>.</div></div>` : ""}
     ${x.state !== "pending" ? "" : `<ol class="howto">
       <li><b><i>1</i>Salin script</b>Klik tombol Salin di kotak script.</li>
@@ -2668,12 +2679,41 @@ function siteFormRest(x) {
     <label for="fSub">Subnet LAN di MikroTik</label>
     <input id="fSub" type="text" placeholder="10.0.0.0/24" value="${esc(x?.realSubnet || "10.0.0.0/24")}">
     <div class="help">Winbox → IP → DHCP Server → Networks. Boleh sama dengan router lain.</div>
-    <label for="fVirt">IP virtual <span class="muted" style="font-weight:400">(opsional)</span></label>
-    <input id="fVirt" type="text" placeholder="Otomatis" value="${esc(x?.virtualSubnet || "")}">
-    <div class="help">Kosongkan agar dipilih otomatis (10.100.x.0). Boleh diisi IP private apa saja, misalnya 172.16.10.0/24. Tidak boleh sama dengan router lain.</div>
+    <label for="fVirt">IP virtual</label>
+    <select id="fVirt" data-cur="${esc(x?.virtualSubnet || "")}" data-id="${esc(x?.id || "")}"><option value="">Otomatis</option></select>
+    <div class="help" id="fVirtHelp">Dipilih dari rentang ${esc((STATE.settings.virtual || {}).range || "")}. Rentang diatur di <a href="#/pengaturan/jaringan">Pengaturan → Jaringan</a>.</div>
     <label for="fNote">Catatan <span class="muted" style="font-weight:400">(opsional)</span></label>
     <input id="fNote" type="text" maxlength="120" placeholder="contoh: OLT C-Data 8 port" value="${esc(x?.note || "")}">
     <div class="err" id="fErr"></div>`;
+}
+// Daftar IP virtual yang masih kosong, mengikuti ukuran subnet LAN yang diisi
+let VFREE_T = null;
+async function loadVirtFree() {
+  const sel = $("#fVirt"); if (!sel) return;
+  const m = String($("#fSub").value || "").trim().match(/\/(\d{1,2})$/);
+  const help = $("#fVirtHelp"), V = STATE.settings.virtual || {};
+  const keep = sel.value || sel.dataset.cur || "";
+  if (!m) { sel.innerHTML = `<option value="">Isi subnet LAN dulu</option>`; return; }
+  let r;
+  try { r = await api(`/api/virtual/free?prefix=${m[1]}${sel.dataset.id ? "&except=" + sel.dataset.id : ""}`); }
+  catch (e) { sel.innerHTML = `<option value="">Otomatis</option>`; help.textContent = e.message; return; }
+  if (!$("#fVirt")) return;
+  const list = r.list || [];
+  const cur = sel.dataset.cur;
+  const opts = [];
+  if (!cur) opts.push(`<option value="">${list.length ? `Otomatis (${esc(list[0])})` : "Rentang penuh"}</option>`);
+  for (const c of list) opts.push(`<option value="${esc(c)}">${esc(c)}${c === cur ? " (sekarang)" : ""}</option>`);
+  if (cur && !list.includes(cur)) opts.unshift(`<option value="">Otomatis (${esc(list[0] || "rentang penuh")})</option>`);
+  sel.innerHTML = opts.join("");
+  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  help.innerHTML = r.note ? esc(r.note) : list.length
+    ? `${list.length >= 256 ? "256+" : list.length} subnet kosong di rentang ${esc(r.range)}. Rentang diatur di <a href="#/pengaturan/jaringan">Pengaturan → Jaringan</a>.`
+    : `Rentang ${esc(r.range || V.range || "")} penuh untuk LAN /${m[1]}. Perbesar jumlah router di <a href="#/pengaturan/jaringan">Pengaturan → Jaringan</a>.`;
+}
+function bindVirtForm() {
+  const sub = $("#fSub"); if (!sub) return;
+  sub.addEventListener("input", () => { clearTimeout(VFREE_T); VFREE_T = setTimeout(loadVirtFree, 300); });
+  loadVirtFree();
 }
 const readForm = () => ({ name: $("#fName").value, realSubnet: $("#fSub").value, virtualSubnet: $("#fVirt").value, note: $("#fNote").value, transport: (document.querySelector("input[name=fTr]:checked") || {}).value || "l2tp", ztNode: $("#fZtNode") ? $("#fZtNode").value.trim() : "" });
 let ZTFREE = null; // cache daftar perangkat ZeroTier untuk form
@@ -2698,7 +2738,7 @@ function bindTrForm() {
     const zt = tr === "zt";
     $("#fZtBox").classList.toggle("hidden", !zt);
     const hp = $("#fTrHelp");
-    if (hp) hp.innerHTML = tr === "wg" ? `WireGuard: semua RouterOS v7, ringan dan cepat. Kunci dan IP (${esc((STATE.settings.wg || {}).subnet || "10.66.0.0/24")}) dibuat otomatis.` : tr === "zt" ? (STATE.settings.zt ? "ZeroTier butuh RouterOS v7 dengan paket zerotier (router ARM/ARM64)." : 'ZeroTier belum diatur. Buka <a href="#/zerotier">menu ZeroTier</a> untuk mengaktifkan.') : "L2TP: semua versi RouterOS (v6 dan v7).";
+    if (hp) hp.innerHTML = tr === "wg" ? `WireGuard: semua RouterOS v7, ringan dan cepat. Kunci dan IP (dari jaringan VPN ${esc(STATE.settings.tunnelNet || "")}) dibuat otomatis.` : tr === "zt" ? (STATE.settings.zt ? "ZeroTier butuh RouterOS v7 dengan paket zerotier (router ARM/ARM64)." : 'ZeroTier belum diatur. Buka <a href="#/zerotier">menu ZeroTier</a> untuk mengaktifkan.') : "L2TP: semua versi RouterOS (v6 dan v7).";
     if (zt && sel && ZTFREE === null) loadZtFree();
   };
   document.querySelectorAll("input[name=fTr]").forEach((r) => (r.onchange = showZt));
@@ -2717,7 +2757,7 @@ function bindTrForm() {
 }
 function openAdd() {
   modal("Tambah router", siteForm(null), `<button class="btn" data-act="closemodal">Batal</button><button class="btn pri" id="fSave">Simpan</button>`);
-  bindTrForm(); $("#fName").focus();
+  bindTrForm(); bindVirtForm(); $("#fName").focus();
   $("#fSave").onclick = async () => {
     busyBtn($("#fSave"), true); $("#fErr").textContent = "";
     try {
@@ -2732,13 +2772,13 @@ function openAdd() {
 function openEdit(id) {
   const x = site(id);
   modal("Ubah router", siteForm(x), `<button class="btn" data-act="closemodal">Batal</button><button class="btn pri" id="fSave">Simpan</button>`);
-  bindTrForm();
+  bindTrForm(); bindVirtForm();
   $("#fSave").onclick = async () => {
     busyBtn($("#fSave"), true); $("#fErr").textContent = "";
     const f = readForm();
     try {
       const r = await api("/api/sites/" + id, { method: "PUT", body: f });
-      const net = f.realSubnet.trim() !== x.realSubnet || (f.virtualSubnet.trim() && f.virtualSubnet.trim() !== x.virtualSubnet) || f.transport !== x.transport;
+      const net = f.realSubnet.trim() !== x.realSubnet || (f.virtualSubnet && f.virtualSubnet !== x.virtualSubnet) || f.transport !== x.transport;
       await load(); route();
       if (r.bindError) doneDialog("Disimpan, ZeroTier belum disetujui", esc(r.bindError), "warn", false);
       else doneDialog("Perubahan disimpan", net ? "Subnet atau jalur berubah. Pasang ulang script terbaru di MikroTik router ini." : "", "ok", !net);
@@ -2762,7 +2802,7 @@ function openDelete(id) {
   confirmDialog({
     title: `Hapus ${esc(x.name)}?`, danger: true, ok: "Hapus router", wide: true,
     text: `<p>${x.transport === "zt" ? "Router ini dikeluarkan dari jaringan ZeroTier panel" : x.transport === "wg" ? "Kunci WireGuard router ini dihapus dari VPS" : "Akun VPN router ini dihapus"}, beserta port forwarding-nya. GenieACS tidak bisa lagi Summon ONT di router ini.</p>
-      ${x.state === "pending" ? "" : `<div class="note warn" style="margin:12px 0 10px">${ic("alert")}<div><b>Bersihkan MikroTik ${esc(x.name)} dulu</b>Aturan dari panel (${x.transport === "zt" ? "interface zt-acs" : x.transport === "wg" ? "interface wg-acs" : "interface l2tp-acs"}, route, NETMAP, dan firewall) tetap tertinggal di MikroTik kalau tidak dihapus. Salin script di bawah, tempel di Winbox → New Terminal, lalu hapus router di panel.</div></div>`}
+      ${x.state === "pending" ? "" : `<div class="note warn" style="margin:12px 0 10px">${ic("alert")}<div><b>Bersihkan MikroTik ${esc(x.name)} dulu</b>Aturan dari panel (${x.transport === "zt" ? "interface gbk-zt" : x.transport === "wg" ? "interface gbk-wg" : "interface gbk-l2tp"}, route, dan NETMAP) tetap tertinggal di MikroTik kalau tidak dihapus. Salin script di bawah, tempel di Winbox → New Terminal, lalu hapus router di panel.</div></div>`}
       <div class="codebox"><pre class="code" style="max-height:200px;padding-top:46px">${esc(x.removeScript)}</pre><button class="btn sm" data-copy="${esc(x.removeScript)}" data-msg="Script hapus tersalin. Tempel di Winbox → New Terminal">${ic("copy")}Salin</button></div>`,
     check: x.state === "pending" ? "" : "Script hapus sudah saya jalankan di MikroTik, atau MikroTik ini sudah tidak dipakai.",
     onOk: async () => {
@@ -2786,8 +2826,8 @@ function viewGuide(v) {
   crumb([["Panduan"]]);
   const s = STATE.settings;
   const names = [BRAND].concat(s.brandHistory || []);
-  const rm = [`/interface l2tp-client remove [find where name="l2tp-acs"]`, `:do { /zerotier interface remove [find where name="zt-acs"] } on-error={}`, `:do { /interface wireguard peers remove [find where interface="wg-acs"]; /interface wireguard remove [find where name="wg-acs"] } on-error={}`]
-    .concat(names.map((n) => `/ip route remove [find where comment="${n}"]`), names.map((n) => `/ip firewall nat remove [find where comment~"^${n} - "]`), names.map((n) => `/ip firewall filter remove [find where comment~"^${n} - "]`), [`:put "Pengaturan ${BRAND} sudah dihapus."`]).join("\n");
+  const rm = [trRemoveScript("l2tp"), trRemoveScript("wg"), trRemoveScript("zt")].join("\n").split("\n").filter((l) => !l.startsWith(":put") && !l.startsWith("#"))
+    .concat(names.map((n) => `/ip route remove [find where comment="${n}"]`), names.map((n) => `/ip firewall nat remove [find where comment="${n}"]`), names.map((n) => `/ip firewall nat remove [find where comment~"^${n} - "]`), names.map((n) => `/ip firewall filter remove [find where comment~"^${n} - "]`), names.map((n) => `/interface list member remove [find where comment="${n}"]`), [`:put "Pengaturan ${BRAND} sudah dihapus."`]).join("\n");
   v.innerHTML = `
     <div class="ph"><div><h1>Panduan</h1><p>Cara kerja dan langkah pemakaian, dengan bahasa sederhana.</p></div></div>
     <div class="card guide"><div class="ch"><h2>Cara kerja</h2></div><div class="cb">
@@ -2840,19 +2880,19 @@ ${wgOn() ? `    <div class="card"><div class="ch"><h2>Router lewat WireGuard</h2
 }
 
 /* ================= Pengaturan ================= */
-const SET_TABS = [["umum", "Umum", "sliders"], ["keamanan", "Keamanan", "shield"], ["telegram", "Notifikasi Telegram", "send"], ["domain", "Domain & HTTPS", "globe"], ["pembaruan", "Pembaruan", "dl"]];
+const SET_TABS = [["umum", "Umum", "sliders"], ["jaringan", "Jaringan", "hub"], ["keamanan", "Keamanan", "shield"], ["telegram", "Notifikasi Telegram", "send"], ["domain", "Domain & HTTPS", "globe"], ["pembaruan", "Pembaruan", "dl"]];
 function viewSettings(v, tab) {
   if (!SET_TABS.some(([k]) => k === tab)) tab = "umum";
   crumb([["Pengaturan", "#/pengaturan"], [SET_TABS.find(([k]) => k === tab)[1]]]);
   v.innerHTML = `
-    <div class="ph"><div><h1>Pengaturan</h1><p>Pengaturan VPS, keamanan login, VPN L2TP, notifikasi, dan domain panel.</p></div></div>
+    <div class="ph"><div><h1>Pengaturan</h1><p>Pengaturan VPS, jaringan VPN dan IP virtual, keamanan login, notifikasi, dan domain panel.</p></div></div>
     ${tabsHtml(SET_TABS, tab, "#/pengaturan")}
     <div id="setBody"></div>`;
   const b = $("#setBody");
   if (tab === "telegram") setTelegram(b);
   else if (tab === "keamanan") setSecurity(b);
   else if (tab === "domain") setDomain(b);
-  else if (tab === "vpn") setVpn(b);
+  else if (tab === "vpn" || tab === "jaringan") setNet(b);
   else if (tab === "pembaruan") { b.innerHTML = `
     <div class="set-grid">
       <div class="set-col"><div class="card" id="updCard"><div class="ch"><h2>Pembaruan panel</h2><span id="updPill"></span></div><div class="cb" id="updBody" style="padding-top:4px"><p class="muted">Memeriksa…</p></div></div></div>
@@ -3097,6 +3137,50 @@ function viewL2tp(v) {
   }).catch(() => { const el = $("#l2SvcSub"); if (el) el.textContent = "tidak bisa memeriksa layanan"; });
 }
 
+// Pengaturan → Jaringan: rentang IP virtual, jaringan VPN, dan IPsec
+function setNet(b) {
+  const V = STATE.settings.virtual || {};
+  const n = STATE.sites.length;
+  b.innerHTML = `<div class="set-grid"><div class="set-col">
+    <div class="card"><div class="ch"><h2>Rentang IP virtual</h2></div>
+      <div class="kv"><span>Rentang</span><b class="mono">${esc(V.range || "")}</b></div>
+      <div class="kv"><span>Route di MikroTik</span><b class="mono">${esc(V.block || "")}</b></div>
+      <div class="kv"><span>Terpakai</span><b>${V.used || 0} dari ${V.size || 0} router · ${V.free || 0} subnet /24 kosong</b></div>
+      <form class="cb" id="vpkForm" style="border-top:1px solid var(--line)">
+        <p class="help" style="margin:0 0 4px">Setiap router mendapat satu subnet dari rentang ini. Memperbesar jumlah router dengan rentang yang sama tidak perlu memasang ulang script.${n ? ` Mengganti rentang memindah IP virtual ${n} router dan script MikroTik-nya harus dipasang ulang.` : ""}</p>
+        ${vpkHtml()}
+        <div class="err" id="vpkErr"></div>
+        <div class="form-actions"><button class="btn pri" id="vpkSave">Simpan</button></div>
+      </form>
+    </div></div>
+    <div class="set-col" id="netVpn"></div></div>`;
+  vpkInit(V);
+  vpkBind();
+  setVpn($("#netVpn"));
+  $("#vpkForm").onsubmit = (e) => {
+    e.preventDefault(); $("#vpkErr").textContent = "";
+    const v = vpkValue();
+    if (!v.ok) { $("#vpkErr").textContent = v.error || "Pilih rentang yang tidak bentrok."; return; }
+    const c = vpkCur();
+    if (c.range === V.range && v.size === V.size) { toast("Tidak ada perubahan"); return; }
+    const keep = c.range.split("/")[0] === V.base && c.block === V.block;
+    const save = async () => {
+      const r = await api("/api/virtual", { method: "PUT", body: { base: v.base, size: v.size } });
+      await load(); route();
+      doneDialog("Rentang IP virtual disimpan", r.stale ? `<p>${r.stale} router perlu pasang ulang script MikroTik. Daftarnya tampil di Dashboard dan halaman Router.</p>` : "", "ok", !r.stale);
+    };
+    if (!n || keep) {
+      const btn = $("#vpkSave"); busyBtn(btn, true);
+      save().catch((err) => { $("#vpkErr").textContent = err.message; busyBtn(btn, false); });
+      return;
+    }
+    confirmDialog({
+      title: "Ganti rentang IP virtual?", danger: true, icon: "alert", ok: "Ganti rentang",
+      text: `<p>Dari <b>${esc(V.range)}</b> ke <b>${esc(c.range)}</b>.</p><p>IP virtual ${n} router ikut pindah. Port forwarding tetap jalan, tetapi akses lewat IP virtual lama terputus sampai script baru dipasang di setiap MikroTik.</p>`,
+      onOk: save,
+    });
+  };
+}
 // Tab Pengaturan di halaman L2TP: enkripsi IPsec dan jaringan VPN
 function setVpn(b) {
   const s = STATE.settings;
@@ -3580,7 +3664,7 @@ async function setZerotier(b) {
       </div>
     </div>
 
-    <p class="help" style="margin-top:12px">${act ? "" : "Rute IP virtual router dan URL ACS hanya dibuat otomatis di jaringan panel. "}Rentang IP ZeroTier tidak boleh bentrok dengan ${esc(s.tunnelNet || "")} (L2TP), ${esc(s.virtualPool || "")} (IP virtual), subnet ONT, dan 172.17.0.0/16 (Docker). URL ACS untuk ONT tetap ${esc(s.acsUrl || "")}.</p>
+    <p class="help" style="margin-top:12px">${act ? "" : "Rute IP virtual router dan URL ACS hanya dibuat otomatis di jaringan panel. "}Rentang IP ZeroTier tidak boleh bentrok dengan ${esc(s.tunnelNet || "")} (L2TP), ${esc((s.virtual || {}).block || "")} (IP virtual), subnet LAN, dan 172.17.0.0/16 (Docker). URL ACS untuk ONT tetap ${esc(s.acsUrl || "")}.</p>
     </div>`;
 
   // ---------- tabel perangkat ----------
@@ -3892,7 +3976,7 @@ async function setWireguard(b) {
         <div class="card">
           <div class="ch"><h2>Konfigurasi &amp; kesehatan</h2><span class="muted zt-small">diperbarui tiap menit</span></div>
           <div class="zt-health">
-            <div class="zt-hc"><span>Rentang IP</span><b class="mono">${esc(w.subnet)}</b><small>IP router dibagikan otomatis mulai .2</small></div>
+            <div class="zt-hc"><span>Jaringan VPN</span><b class="mono">${esc(w.subnet)}</b><small>Sama dengan L2TP; IP router = IP VPN router</small></div>
             <div class="zt-hc"><span>IP VPS (gateway)</span><b class="mono">${esc(w.vpsIp)}</b><small>${S.length} router memakai jalur ini</small></div>
             <div class="zt-hc"><span>Router tersambung</span><b>${on} <em>dari ${S.length}</em></b><div class="zt-bar"><i style="width:${S.length ? Math.round((on / S.length) * 100) : 0}%"></i></div></div>
             <div class="zt-hc"><span>Data total</span><b>${fb(S.reduce((a, x) => a + x.rx, 0))}</b><small>diterima · ${fb(S.reduce((a, x) => a + x.tx, 0))} dikirim</small></div>
@@ -3934,16 +4018,14 @@ function wgSettingsDialog(w, b) {
     <label for="wsPort">Port UDP</label>
     <input id="wsPort" type="number" min="1024" max="65535" value="${esc(w.port)}" style="max-width:180px">
     <div class="help">Bawaan 51820. Ganti bila port itu diblokir provider. Panel membuka port baru di firewall VPS; buka juga di firewall provider.</div>
-    <label for="wsSub">Rentang IP</label>
-    <input id="wsSub" type="text" class="mono" value="${esc(w.subnet)}">
-    <div class="help">IP private /16 sampai /28. VPS memakai alamat .1, router mulai .2. Tidak boleh bentrok dengan L2TP, ZeroTier, IP virtual, atau subnet LAN router.</div>
-    ${w.sites.length ? `<div class="note warn" style="margin-top:12px">${ic("alert")}<div><b>${w.sites.length} router perlu pasang ulang script</b>Bila port atau rentang diganti, router WireGuard terputus sampai script terbaru dipasang di MikroTik.</div></div>` : ""}
+    <div class="help" style="margin-top:12px">Jaringan VPN ${esc(w.subnet)} dipakai bersama L2TP dan diatur di <a href="#/pengaturan/jaringan">Pengaturan → Jaringan</a>.</div>
+    ${w.sites.length ? `<div class="note warn" style="margin-top:12px">${ic("alert")}<div><b>${w.sites.length} router perlu pasang ulang script</b>Bila port diganti, router WireGuard terputus sampai script terbaru dipasang di MikroTik.</div></div>` : ""}
     <div class="err" id="wsErr"></div>`,
     `<button class="btn" data-act="closemodal">Batal</button><button class="btn pri" id="wsOk">Simpan</button>`, { size: "md" });
   $("#wsOk").onclick = async () => {
     $("#wsErr").textContent = ""; busyBtn($("#wsOk"), true);
     try {
-      const r = await api("/api/wg", { method: "PUT", body: { port: parseInt($("#wsPort").value, 10), subnet: $("#wsSub").value.trim() } });
+      const r = await api("/api/wg", { method: "PUT", body: { port: parseInt($("#wsPort").value, 10) } });
       await load(); setWireguard(b);
       if (!r.changed) { closeModal(); toast("Tidak ada perubahan"); }
       else doneDialog("Pengaturan WireGuard disimpan", r.stale ? `<p>${r.stale} router perlu pasang ulang script MikroTik. Daftarnya ada di bagian atas halaman WireGuard.</p>` : "", "ok", !r.stale);
@@ -4372,6 +4454,10 @@ document.addEventListener("click", async (e) => {
     try { await api(`/api/sites/${id}/zt-script-done`, { method: "POST", body: {} }); await load(); route(); toast("Ditandai sudah dipasang"); } catch (err) { toast(err.message, true); }
   }
   else if (act === "transport") { const m = $("#menuList"); if (m) m.classList.add("hidden"); openTransport(a.dataset.id || cur); }
+  else if (act === "netdone") {
+    const id = a.dataset.id || cur;
+    try { await api(`/api/sites/${id}/script-done`, { method: "POST", body: {} }); await load(); route(); toast("Ditandai sudah dipasang"); } catch (err) { toast(err.message, true); }
+  }
   else if (act === "wgdone") {
     const id = a.dataset.id || cur;
     try { await api(`/api/sites/${id}/wg-script-done`, { method: "POST", body: {} }); await load(); route(); toast("Ditandai sudah dipasang"); } catch (err) { toast(err.message, true); }
@@ -4393,6 +4479,58 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeModal(); document.querySelectorAll(".menu-list").forEach((m) => m.classList.add("hidden")); } });
 
+/* ---------- Pemilih rentang IP virtual (wizard dan Pengaturan → Jaringan) ---------- */
+const VPK = { size: 32, base: "10.11.0.0", custom: "", data: null, t: null, onChange: null };
+function vpkInit(cur) {
+  VPK.size = cur && cur.size ? cur.size : 32;
+  VPK.base = cur && cur.custom ? "custom" : (cur && cur.base) || "10.11.0.0";
+  VPK.custom = cur && cur.custom ? cur.base : "";
+  VPK.data = null;
+}
+function vpkHtml() {
+  return `<label for="vpkSize">${t("Jumlah router")}</label><select id="vpkSize"><option>${VPK.size}</option></select>
+    <label for="vpkBase">${t("Rentang IP virtual")}</label><select id="vpkBase"><option>${t("Memuat…")}</option></select>
+    <input id="vpkCustom" type="text" class="mono${VPK.base === "custom" ? "" : " hidden"}" style="margin-top:8px" placeholder="${esc(t("contoh"))}: 10.50.0.0" value="${esc(VPK.custom)}">
+    <div class="wz-net" id="vpkInfo"><div><span>${t("Memuat…")}</span></div></div><div id="vpkNote"></div>`;
+}
+function vpkCur() {
+  const d = VPK.data;
+  if (!d) return null;
+  if (VPK.base === "custom") return VPK.custom ? d.check || null : { ok: false, error: t("Isi alamat awal rentang, contoh 10.50.0.0") };
+  return d.choices.find((c) => c.base === VPK.base) || null;
+}
+function vpkValue() {
+  const c = vpkCur();
+  return { base: VPK.base === "custom" ? VPK.custom.trim() : VPK.base, size: VPK.size, ok: !!(c && c.ok), error: c && !c.ok ? c.error : "" };
+}
+async function vpkLoad() {
+  const q = `/api/virtual?size=${VPK.size}` + (VPK.base === "custom" && VPK.custom.trim() ? `&base=${encodeURIComponent(VPK.custom.trim())}` : "");
+  try { VPK.data = await api(q); } catch (e) { const n = $("#vpkNote"); if (n) n.innerHTML = `<div class="note bad wz-note">${ic("alert")}<div>${esc(e.message)}</div></div>`; return; }
+  vpkRender();
+}
+function vpkRender() {
+  const d = VPK.data, sz = $("#vpkSize"), bs = $("#vpkBase");
+  if (!d || !sz || !bs) return;
+  sz.innerHTML = d.sizes.map((n) => `<option value="${n}" ${n === VPK.size ? "selected" : ""}>${n} ${t("router")}</option>`).join("");
+  const grp = (cls, label) => `<optgroup label="${esc(label)}">${d.choices.filter((c) => c.cls === cls).map((c) => `<option value="${esc(c.base)}" ${c.ok ? "" : "disabled"}>${esc(c.range || c.base)}${c.ok ? (c.warns && c.warns.length ? " · " + t("perhatian") : "") : " · " + t("bentrok")}</option>`).join("")}</optgroup>`;
+  bs.innerHTML = grp("A", t("Kelas A (10.x)")) + grp("B", t("Kelas B (172.16-31.x)")) + grp("C", t("Kelas C (192.168.x, maks. 32 router)")) + `<option value="custom">${t("Custom…")}</option>`;
+  bs.value = VPK.base;
+  $("#vpkCustom").classList.toggle("hidden", VPK.base !== "custom");
+  const c = vpkCur();
+  $("#vpkInfo").innerHTML = c && c.ok
+    ? `<div><span>${t("Rentang")}</span><b class="mono">${esc(c.range)}</b></div><div><span>${t("Route di MikroTik")}</span><b class="mono">${esc(c.block)}</b></div><div><span>${t("Subnet per router")}</span><b>/24 · ${VPK.size} ${t("router")}</b></div>`
+    : `<div class="bad">${esc((c && c.error) || t("Pilih rentang."))}</div>`;
+  $("#vpkNote").innerHTML = c && c.ok && c.warns && c.warns.length ? `<div class="note warn wz-note">${ic("alert")}<div><b>${t("Perhatian")}</b>${c.warns.map(esc).join("<br>")}</div></div>` : "";
+  if (VPK.onChange) VPK.onChange();
+}
+function vpkBind(onChange) {
+  VPK.onChange = onChange || null;
+  $("#vpkSize").onchange = (e) => { VPK.size = +e.target.value; vpkLoad(); };
+  $("#vpkBase").onchange = (e) => { VPK.base = e.target.value; if (VPK.base === "custom") { vpkRender(); $("#vpkCustom").focus(); if (VPK.custom) vpkLoad(); } else vpkRender(); };
+  $("#vpkCustom").oninput = (e) => { VPK.custom = e.target.value; clearTimeout(VPK.t); VPK.t = setTimeout(vpkLoad, 350); };
+  if (VPK.data) vpkRender(); else vpkLoad();
+}
+
 /* ================= Wizard pemasangan awal ================= */
 // Muncul sekali saat panel pertama dibuka (belum ada password admin): nama panel → password → VPN → ringkasan.
 // Setelah selesai, wizard keluar dan halaman login tampil, supaya password yang baru dibuat langsung dicoba.
@@ -4411,6 +4549,7 @@ function showSetup(me) {
   $("#loginView").classList.add("hidden"); $("#appView").classList.add("hidden");
   const D = me.defaults || {};
   WZ.d = { panelName: D.panelName && D.panelName !== "Gerbangku" ? D.panelName : "", timezone: D.timezone || "Asia/Jakarta", tunnelNet: D.tunnelNet || "172.21.21.0/24", useIpsec: false, timezones: D.timezones || [] };
+  vpkInit(null);
   let el = $("#setupView");
   if (!el) { el = document.createElement("div"); el.id = "setupView"; el.className = "login wz"; document.body.appendChild(el); }
   document.title = t("Pemasangan awal");
@@ -4419,7 +4558,7 @@ function showSetup(me) {
 const wzNetHtml = (c) => (c ? `<div><span>${t("IP VPS")}</span><b class="mono">${c.local}</b></div><div><span>${t("IP tetap router")}</span><b class="mono">${c.fixed}</b></div><div><span>${t("Pool dinamis")}</span><b class="mono">${c.pool}</b></div>` : `<div class="bad">${t("Format salah. Contoh: 172.21.21.0/24")}</div>`);
 function wzRender() {
   const el = $("#setupView"), S = WZ.d, st = WZ.step;
-  const steps = ["Panel", "Password", "VPN", "Selesai"];
+  const steps = ["Panel", "Password", "VPN", "IP virtual", "Selesai"];
   const nav = `<ol class="wz-steps">${steps.map((x, i) => `<li class="${i < st ? "ok" : i === st ? "on" : ""}"><span>${i < st ? ic("check") : i + 1}</span><b>${t(x)}</b></li>`).join("")}</ol>`;
   const ci = cidrInfo(S.tunnelNet);
   const body = [
@@ -4437,6 +4576,8 @@ function wzRender() {
       <div class="note warn wz-note">${ic("alert")}<div><b>${t("Tentukan sekarang")}</b>${t("Mengganti jaringan VPN setelah router terpasang berarti script di semua router harus dipasang ulang.")}</div></div>
       <label class="check"><input id="wzIpsec" type="checkbox" ${S.useIpsec ? "checked" : ""}>${t("Pakai IPsec (enkripsi L2TP)")}</label>
 `,
+    `<h1>${t("IP virtual")}</h1><p>${t("Setiap router mendapat satu subnet IP virtual dari rentang ini, sehingga LAN yang sama di banyak router tetap bisa dibuka. Pilih rentang yang tidak dipakai LAN router Anda.")}</p>
+      ${vpkHtml()}`,
     `<h1>${t("Periksa sebelum selesai")}</h1>
       <div class="wz-sum">
         <div><span>${t("Bahasa")}</span><b>${esc((LANGS.find(([k]) => k === LANG) || [])[1] || LANG)}</b></div>
@@ -4444,6 +4585,7 @@ function wzRender() {
         <div><span>${t("Zona waktu")}</span><b>${esc((S.timezones.find((z) => z.id === S.timezone) || {}).label || S.timezone)}</b></div>
         <div><span>${t("Jaringan VPN")}</span><b class="mono">${esc(S.tunnelNet)}</b></div>
         <div><span>${t("IP VPS")}</span><b class="mono">${ci ? ci.local : "—"}</b></div>
+        <div><span>${t("IP virtual")}</span><b class="mono">${esc((vpkCur() || {}).range || "—")} · ${VPK.size} ${t("router")}</b></div>
         <div><span>${t("IPsec")}</span><b>${S.useIpsec ? t("Aktif") : t("Tidak")}</b></div>
       </div>
       <div class="note info wz-note">${ic("info")}<div><b>${t("Setelah ini, masuk dengan password baru")}</b>${t("Halaman login akan tampil. Masukkan password yang baru Anda buat untuk memastikan Anda mengingatnya.")}</div></div>`,
@@ -4453,12 +4595,13 @@ function wzRender() {
     ${nav}
     <form class="login-box wz-box" id="wzForm" novalidate>${body}
       <div class="err" id="wzErr"></div>
-      <div class="wz-acts">${st > 0 ? `<button type="button" class="btn" id="wzBack">${ic("back")}${t("Kembali")}</button>` : "<span></span>"}<button class="btn pri" id="wzNext">${st === 3 ? `${ic("check")}${t("Selesai")}` : `${t("Lanjut")}${ic("chev")}`}</button></div>
+      <div class="wz-acts">${st > 0 ? `<button type="button" class="btn" id="wzBack">${ic("back")}${t("Kembali")}</button>` : "<span></span>"}<button class="btn pri" id="wzNext">${st === 4 ? `${ic("check")}${t("Selesai")}` : `${t("Lanjut")}${ic("chev")}`}</button></div>
     </form></div>`;
   pwEyes(el);
   const f = el.querySelector("input,select"); if (f) f.focus();
   const nt = $("#wzNet");
   if (nt) nt.oninput = () => { $("#wzNetInfo").innerHTML = wzNetHtml(cidrInfo(nt.value)); };
+  if ($("#vpkSize")) vpkBind();
   const back = $("#wzBack"); if (back) back.onclick = () => { wzSave(); WZ.step--; wzRender(); };
   el.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { wzSave(); setLang(b.dataset.lang); wzRender(); }));
   $("#wzForm").onsubmit = (e) => { e.preventDefault(); wzNext(); };
@@ -4484,11 +4627,15 @@ async function wzNext() {
     } else if (WZ.step === 2) {
       if (!cidrInfo(WZ.d.tunnelNet)) return err(t("Jaringan VPN tidak valid. Contoh: 172.21.21.0/24"));
     } else if (WZ.step === 3) {
+      const v = vpkValue();
+      if (!v.ok) return err(v.error || t("Pilih rentang IP virtual yang tidak bentrok."));
+    } else if (WZ.step === 4) {
       busyBtn(btn, true);
       if (!WZ.done) { await api("/api/setup", { method: "POST", body: { password: WZ.pw } }); WZ.done = true; }
       try {
-        await api("/api/settings", { method: "PUT", body: { lang: LANG, panelName: WZ.d.panelName || "Gerbangku", timezone: WZ.d.timezone, tunnelNet: WZ.d.tunnelNet, useIpsec: WZ.d.useIpsec } });
-      } catch (e2) { WZ.step = 2; wzRender(); $("#wzErr").textContent = e2.message + " (password admin sudah tersimpan; perbaiki lalu lanjutkan)"; return; }
+        const v = vpkValue();
+        await api("/api/settings", { method: "PUT", body: { lang: LANG, panelName: WZ.d.panelName || "Gerbangku", timezone: WZ.d.timezone, tunnelNet: WZ.d.tunnelNet, useIpsec: WZ.d.useIpsec, virtual: { base: v.base, size: v.size } } });
+      } catch (e2) { WZ.step = 3; wzRender(); $("#wzErr").textContent = e2.message + " (password admin sudah tersimpan; perbaiki lalu lanjutkan)"; return; }
       // Keluar dari sesi wizard, lalu minta login dengan password yang baru dibuat
       await fetch("/api/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", credentials: "same-origin" }).catch(() => {});
       WZ.pw = "";

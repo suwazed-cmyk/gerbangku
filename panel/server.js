@@ -52,11 +52,10 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
-const VIRTUAL_POOL = "10.100.0.0/14";
 const ACS_PORT = 7547;
 const MARK_BEGIN = "# >>> VPN-ACS (dikelola Gerbangku, jangan diedit manual) >>>";
 const MARK_END = "# <<< VPN-ACS <<<";
@@ -69,8 +68,11 @@ const ZTNET_DIR = ROOT + "/opt/ztnet";
 const WG_IFACE = "wg0";
 const WG_DIR = ROOT + "/etc/wireguard";
 const WG_CONF = WG_DIR + "/" + WG_IFACE + ".conf";
-const WG_IFACE_MT = "wg-acs";
-const ZT_IFACE_MT = "zt-acs"; // nama interface ZeroTier di MikroTik
+// Nama interface di MikroTik (nama lama ikut dibersihkan saat script dipasang ulang)
+const L2TP_IFACE_MT = "gbk-l2tp";
+const WG_IFACE_MT = "gbk-wg";
+const ZT_IFACE_MT = "gbk-zt";
+const OLD_IFACES_MT = ["l2tp-acs", "wg-acs", "zt-acs"];
 // GenieACS NBI (hanya dibaca, untuk menghitung ONT per router)
 const NBI_URL = process.env.GERBANGKU_NBI || "";
 const GENIE_UNITS = [["genieacs-cwmp", "CWMP (ONT melapor)"], ["genieacs-nbi", "NBI (API)"], ["genieacs-fs", "File server"], ["genieacs-ui", "Web UI"]];
@@ -129,6 +131,183 @@ function tunnelCfg(net) {
 function tun(d) {
   return tunnelCfg((d && d.settings && d.settings.tunnelNet) || DEFAULT_TUNNEL_NET);
 }
+// ---------- Rentang IP virtual ----------
+// Semua router mendapat IP virtual dari satu rentang. MikroTik cukup punya satu route ke
+// "blok" rentang ini (/16 untuk kelas A/B, /19 untuk 192.168.x), jadi rentang bisa diperbesar
+// tanpa memasang ulang script di router.
+const VIRTUAL_CHOICES = [
+  "10.11.0.0", "10.19.0.0", "10.37.0.0", "10.57.0.0", "10.73.0.0", "10.89.0.0", "10.127.0.0", "10.149.0.0", "10.183.0.0", "10.221.0.0", "10.239.0.0",
+  "172.24.0.0", "172.25.0.0", "172.26.0.0", "172.27.0.0", "172.28.0.0", "172.29.0.0", "172.30.0.0",
+  "192.168.96.0", "192.168.128.0", "192.168.160.0", "192.168.192.0", "192.168.224.0",
+];
+const VIRTUAL_SIZES = { 16: 20, 32: 19, 64: 18, 128: 17, 254: 16 }; // jumlah router -> prefix rentang
+const DEFAULT_VIRTUAL = { base: "10.11.0.0", size: 32 };
+// LAN yang sering dipakai router; rentang yang memuatnya hanya diberi peringatan
+const COMMON_LANS = ["192.168.0.0/24", "192.168.1.0/24", "192.168.88.0/24", "192.168.100.0/24", "10.0.0.0/24", "10.10.10.0/24", "10.5.50.0/24", "172.16.0.0/24"];
+const CGNAT = parseCidr("100.64.0.0/10");
+function vIsC(c) {
+  return c.net >>> 16 === ((192 << 8) | 168);
+}
+function vClass(c) {
+  return vIsC(c) ? "C" : c.net >>> 24 === 10 ? "A" : "B";
+}
+function vRange(base, size) {
+  const pre = VIRTUAL_SIZES[size];
+  const n = ipToInt(String(base || "").trim());
+  if (!pre || n === null) return null;
+  return parseCidr(`${intToIp(n)}/${pre}`);
+}
+function vBlock(range) {
+  const bp = vIsC(range) ? 19 : 16;
+  const bs = Math.pow(2, 32 - bp);
+  if (range.prefix >= bp && range.net % bs === 0) return parseCidr(`${intToIp(range.net)}/${bp}`);
+  return range;
+}
+function vcfg(d) {
+  const v = (d && d.settings && d.settings.virtual) || DEFAULT_VIRTUAL;
+  let size = parseInt(v.size, 10);
+  let range = vRange(v.base, size);
+  if (!range) {
+    size = DEFAULT_VIRTUAL.size;
+    range = vRange(DEFAULT_VIRTUAL.base, size);
+  }
+  const block = vBlock(range);
+  const base = intToIp(range.net);
+  return { base, size, range, block, text: range.text, blockText: block.text, custom: !VIRTUAL_CHOICES.includes(base), start: range.net, end: range.net + range.size - 1 };
+}
+function vLimit(V) {
+  return V.range.net + Math.min(V.size * 256, V.range.size);
+}
+// Subnet IP virtual yang masih kosong untuk LAN berukuran /prefix
+function vFreeList(d, prefix, opt) {
+  opt = opt || {};
+  const V = opt.v || vcfg(d);
+  const sz = Math.pow(2, 32 - prefix);
+  const end = vLimit(V);
+  const used = opt.used || d.sites.filter((s) => s.id !== opt.except).map((s) => parseCidr(s.virtualSubnet)).filter(Boolean);
+  const out = [];
+  for (let net = V.range.net; net + sz <= end; net += sz) {
+    const c = { net, size: sz };
+    if (used.some((u) => overlap(u, c))) continue;
+    out.push(intToIp(net) + "/" + prefix);
+    if (out.length >= (opt.max || 1e9)) break;
+  }
+  return out;
+}
+function allocVirtual(d, prefix, exceptId) {
+  return vFreeList(d, prefix, { except: exceptId, max: 1 })[0] || null;
+}
+// Pindahkan IP virtual semua router ke rentang baru dengan urutan yang sama; null bila tidak muat
+function vRemap(d, V2) {
+  const V1 = vcfg(d);
+  const end = vLimit(V2);
+  const res = {};
+  const used = [];
+  const later = [];
+  for (const s of d.sites) {
+    const c = parseCidr(s.virtualSubnet);
+    if (c && cidrCovers(V1.range, c)) {
+      const net = V2.range.net + (c.net - V1.range.net);
+      const nc = { net, size: c.size };
+      if (net + c.size <= end && !used.some((u) => overlap(u, nc))) {
+        res[s.id] = intToIp(net) + "/" + c.prefix;
+        used.push(nc);
+        continue;
+      }
+    }
+    later.push(s);
+  }
+  for (const s of later) {
+    const f = vFreeList(d, parseCidr(s.realSubnet).prefix, { v: V2, used, max: 1 })[0];
+    if (!f) return null;
+    res[s.id] = f;
+    used.push(parseCidr(f));
+  }
+  return res;
+}
+// Jaringan yang dipakai VPS sendiri (bukan VPN panel): dari "ip addr" dan "ip route"
+async function vpsNets() {
+  const out = [];
+  const add = (text, dev) => {
+    const c = parseCidr(text.includes("/") ? text : text + "/32");
+    if (!c || c.prefix === 0 || /^(lo|wg\d*|ppp\d+|zt\w*|gbk\S*)$/.test(dev)) return;
+    if (!out.some((x) => x.text === c.text)) out.push({ text: c.text, cidr: parseCidr(c.text), dev });
+  };
+  if (process.env.GERBANGKU_VPS_NETS !== undefined) {
+    for (const x of process.env.GERBANGKU_VPS_NETS.split(",")) {
+      const [t, dev] = x.trim().split(/\s+/);
+      if (t) add(t, dev || "eth0");
+    }
+    return out;
+  }
+  const a = await run("ip", ["-o", "-4", "addr", "show"]);
+  for (const line of a.out.split("\n")) {
+    const m = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+\/\d+)/);
+    if (m) add(m[2], m[1]);
+  }
+  const r = await run("ip", ["-4", "route", "show"]);
+  for (const line of r.out.split("\n")) {
+    const m = line.match(/^(\d+\.\d+\.\d+\.\d+(?:\/\d+)?)\s.*\bdev\s+(\S+)/);
+    if (m) add(m[1], m[2]);
+  }
+  return out;
+}
+// Periksa rentang: error = ditolak, warns = peringatan saja
+function vCheck(d, base, size, nets) {
+  size = parseInt(size, 10);
+  if (!VIRTUAL_SIZES[size]) return { error: "Pilih jumlah router: 16, 32, 64, 128, atau 254." };
+  const n = ipToInt(String(base || "").trim());
+  if (n === null) return { error: "Alamat rentang tidak valid. Contoh: 10.11.0.0" };
+  const r = parseCidr(`${intToIp(n)}/${VIRTUAL_SIZES[size]}`);
+  if (vIsC(r) && size > 32) return { error: "Rentang 192.168.x paling banyak 32 router." };
+  if (!r.aligned) return { error: `Untuk ${size} router alamat harus dimulai dari ${intToIp(r.net)} (kelipatan /${r.prefix}).` };
+  if (!isPrivateCidr(r)) return { error: "Rentang IP virtual harus IP private: 10.x, 172.16-31.x, atau 192.168.x." };
+  const b = vBlock(r);
+  const T = tun(d);
+  if (overlap(b, T.cidr)) return { error: `Bentrok dengan jaringan VPN ${T.net}.` };
+  const z = ztCfg(d);
+  const zs = z && parseCidr(z.subnet);
+  if (zs && overlap(b, zs)) return { error: `Bentrok dengan jaringan ZeroTier ${z.subnet}.` };
+  if (overlap(r, CGNAT)) return { error: "Bentrok dengan 100.64.0.0/10 (CGNAT)." };
+  for (const x of nets || []) if (overlap(r, x.cidr)) return { error: `Dipakai VPS: ${x.text} di ${x.dev}.` };
+  for (const s of d.sites) {
+    const c = parseCidr(s.realSubnet);
+    if (c && overlap(r, c)) return { error: `Bentrok dengan LAN router "${s.name}" (${s.realSubnet}).` };
+  }
+  if (d.sites.length && !vRemap(d, { range: r, size })) return { error: `Tidak muat untuk ${d.sites.length} router yang sudah ada. Pilih jumlah router yang lebih besar.` };
+  const warns = [];
+  for (const t of COMMON_LANS) if (overlap(r, parseCidr(t))) warns.push(`${t} sering dipakai sebagai LAN router. Pastikan tidak ada router yang memakainya.`);
+  for (const x of nets || []) if (overlap(b, x.cidr)) warns.push(`Route ${b.text} di MikroTik juga mencakup ${x.text} milik VPS (${x.dev}). Aman selama IP virtual tidak memakai bagian itu.`);
+  return { range: r, block: b, size, warns };
+}
+// Simpan rentang baru; IP virtual router dipindah dengan urutan yang sama
+async function setVirtual(d, v) {
+  const nets = await vpsNets();
+  const chk = vCheck(d, v && v.base, v && v.size, nets);
+  if (chk.error) return chk;
+  const old = vcfg(d);
+  if (old.range.text === chk.range.text && old.size === chk.size && d.settings.virtual) return { changed: false, warns: chk.warns };
+  const map = vRemap(d, { range: chk.range, size: chk.size });
+  const removed = [];
+  let stale = 0;
+  for (const s of d.sites) {
+    const moved = map[s.id] !== s.virtualSubnet;
+    if (moved) {
+      removed.push(s.virtualSubnet);
+      s.virtualSubnet = map[s.id];
+    }
+    if ((moved || old.block.text !== chk.block.text) && s.installedAt) {
+      s.netStale = true;
+      stale++;
+    }
+  }
+  d.settings.virtual = { base: intToIp(chk.range.net), size: chk.size };
+  return { changed: true, removed, stale, warns: chk.warns, from: old.text, to: chk.range.text };
+}
+function vView(d) {
+  const V = vcfg(d);
+  return { base: V.base, size: V.size, range: V.text, block: V.blockText, custom: V.custom, cls: vClass(V.range), used: d.sites.length, free: vFreeList(d, 24).length };
+}
 // ---------- Rentang patch GenieACS (dikelola panel) ----------
 // GenieACS memakai IP pengirim untuk Summon hanya bila IP itu ada di rentang ini.
 // Panel menulisnya otomatis: rentang otomatis + IP virtual tiap router + rentang tambahan.
@@ -170,7 +349,7 @@ function checkGenieExtra(d, list) {
   return { list: out };
 }
 function genieRanges(d) {
-  const pool = parseCidr(VIRTUAL_POOL);
+  const pool = vcfg(d).range;
   const list = [pool];
   const extra = [];
   for (const t of (d.settings && d.settings.genieExtra) || []) {
@@ -197,7 +376,7 @@ function genieMigrate(d) {
   const cur = readGenieCidr();
   const keep = [];
   if (cur) {
-    const pool = parseCidr(VIRTUAL_POOL);
+    const pool = vcfg(d).range;
     for (const t of cur.split(",")) {
       const c = parseCidr(t.trim());
       if (!c || cidrCovers(pool, c) || d.sites.some((st) => st.virtualSubnet === c.text)) continue;
@@ -382,6 +561,7 @@ function settings(d) {
     genieCidr: readGenieCidr(),
     useIpsec: !!s.useIpsec,
     tun: tun(d),
+    virt: vcfg(d),
     zt: ztCfg(d),
     wg: wgCfg(d),
     brand: brandOf(d),
@@ -476,6 +656,11 @@ async function applyFirewall(d) {
   await ipt(["-t", "nat", "-F", "GERBANGKU_POST"]);
   await ipt(["-F", "GERBANGKU_FWD"]);
   await ipt(["-A", "GERBANGKU_FWD", "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"]);
+  // Antar router: perangkat di satu router bisa membuka IP VPN / IP virtual router lain lewat VPS
+  if (!(d.settings && d.settings.interSite === false)) {
+    const vif = ["ppp+", WG_IFACE, "zt+"];
+    for (const i of vif) for (const o of vif) await ipt(["-A", "GERBANGKU_FWD", "-i", i, "-o", o, "-m", "comment", "--comment", "gerbangku antar router", "-j", "ACCEPT"]);
+  }
   for (const site of d.sites) {
     const oif = isZt(site) ? "zt+" : isWg(site) ? WG_IFACE : "ppp+";
     if (isZt(site) && !site.ztIp) continue; // router ZeroTier belum bergabung
@@ -580,25 +765,129 @@ function allocTunnelIp(d, exceptId) {
   }
   return null;
 }
-function allocVirtual(d, prefix, exceptId) {
-  const pool = parseCidr(VIRTUAL_POOL);
-  const size = Math.pow(2, 32 - prefix);
-  const used = d.sites.filter((s) => s.id !== exceptId).map((s) => parseCidr(s.virtualSubnet));
-  for (const s of d.sites) used.push(parseCidr(s.realSubnet));
-  // Mulai dari blok kedua supaya 10.100.0.x tidak dipakai
-  for (let net = pool.net + size; net + size <= pool.net + pool.size; net += size) {
-    const cand = { net, size };
-    if (!used.some((u) => overlap(u, cand))) return intToIp(net) + "/" + prefix;
-  }
-  return null;
-}
 
 // ---------- Script MikroTik ----------
-// Baris hapus aturan lama: nama panel sekarang + semua nama sebelumnya
+// Semua isi script berada di satu blok { }: bila pemeriksaan bentrok gagal, tidak ada yang diubah,
+// baik script di-paste di terminal maupun dijalankan lewat /import.
+const MT_IFACES = [L2TP_IFACE_MT, WG_IFACE_MT, ZT_IFACE_MT].concat(OLD_IFACES_MT);
+const mtq = (x) => String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$");
+// Perintah yang mungkin tidak ada di router ini (wireguard di v6, zerotier tanpa paket): dijalankan lewat :parse
+const mtSafe = (cmd) => `:do { :local f [:parse "${mtq(cmd)}"]; $f } on-error={}`;
+// Baris hapus pengaturan lama: nama panel sekarang + semua nama sebelumnya
 function cleanupLines(st, kind) {
   const names = st.brands || [st.brand];
   if (kind === "route") return names.map((n) => `/ip route remove [find where comment="${n}"]`);
+  if (kind === "list") return names.map((n) => `/interface list member remove [find where comment="${n}"]`);
+  if (kind === "nat") return names.flatMap((n) => [`/ip firewall nat remove [find where comment="${n}"]`, `/ip firewall nat remove [find where comment~"^${n} - "]`]);
   return names.map((n) => `/ip firewall ${kind} remove [find where comment~"^${n} - "]`);
+}
+// Hapus interface VPN panel (nama baru dan lama). keep = jenis yang akan dipasang ulang oleh script ini
+function ifaceCleanup(keep) {
+  const out = [];
+  for (const n of [L2TP_IFACE_MT, "l2tp-acs"]) out.push(`/interface l2tp-client remove [find where name="${n}"]`);
+  for (const n of [WG_IFACE_MT, "wg-acs"]) {
+    const cmds = [`/ip address remove [find where interface="${n}"]`, `/interface wireguard peers remove [find where interface="${n}"]`, `/interface wireguard remove [find where name="${n}"]`];
+    if (keep === "wg") out.push(...cmds);
+    else out.push(mtSafe(cmds.join("; ")));
+  }
+  for (const n of [ZT_IFACE_MT, "zt-acs"]) out.push(mtSafe(`/zerotier interface remove [find where name="${n}"]`));
+  return out;
+}
+// Pemeriksaan di router: rentang IP virtual tidak boleh dipakai alamat, pool, atau route router ini
+function mtCheckLines(st) {
+  const V = st.virt;
+  const skipIf = MT_IFACES.map((n) => `$ifc != "${n}"`).join(" && ");
+  const skipCm = (st.brands || [st.brand]).map((n) => `$cm != "${n}"`).join(" && ");
+  const hit = `(($x->0) <= $gbkE) && ($gbkS <= ($x->1))`;
+  return [
+    `# Pemeriksaan: rentang IP virtual ${V.text} tidak boleh sudah dipakai di router ini`,
+    `:local gbkS ${V.start}`,
+    `:local gbkE ${V.end}`,
+    `:local err ""`,
+    `:local span do={`,
+    `:local s [:tostr $1]`,
+    `:local p [:find $s "/"]`,
+    `:local q [:find $s "-"]`,
+    `:if ([:typeof $p] = "num") do={`,
+    `:local n ([:toip [:pick $s 0 $p]] - 0.0.0.0)`,
+    `:local l [:tonum [:pick $s ($p + 1) [:len $s]]]`,
+    `:local z 1`,
+    `:if ($l < 32) do={ :for k from=1 to=(32 - $l) do={ :set z ($z * 2) } }`,
+    `:set n ($n - ($n % $z))`,
+    `:return {$n; ($n + $z - 1)}`,
+    `}`,
+    `:if ([:typeof $q] = "num") do={ :return {([:toip [:pick $s 0 $q]] - 0.0.0.0); ([:toip [:pick $s ($q + 1) [:len $s]]] - 0.0.0.0)} }`,
+    `:local n ([:toip $s] - 0.0.0.0)`,
+    `:return {$n; $n}`,
+    `}`,
+    `:foreach i in=[/ip address find] do={`,
+    `:local ifc [/ip address get $i interface]`,
+    `:if (${skipIf}) do={`,
+    `:local a [/ip address get $i address]`,
+    `:local x [$span $a]`,
+    `:if (${hit}) do={ :set err ("alamat " . $a . " di interface " . $ifc) }`,
+    `}`,
+    `}`,
+    `:foreach i in=[/ip pool find] do={`,
+    `:local nm [/ip pool get $i name]`,
+    `:foreach r in=[:toarray [/ip pool get $i ranges]] do={`,
+    `:local x [$span $r]`,
+    `:if (${hit}) do={ :set err ("IP pool " . $nm . " (" . [:tostr $r] . ")") }`,
+    `}`,
+    `}`,
+    `:foreach i in=[/ip route find] do={`,
+    `:local cm [/ip route get $i comment]`,
+    `:local dst [:tostr [/ip route get $i dst-address]]`,
+    `:if ((${skipCm}) && $dst != "0.0.0.0/0" && $dst != "") do={`,
+    `:local x [$span $dst]`,
+    `:if (${hit}) do={ :set err ("route " . $dst) }`,
+    `}`,
+    `}`,
+  ];
+}
+// Bungkus isi script: header, pemeriksaan, lalu pengaturan hanya bila tidak bentrok
+function mtWrap(s, st, label, req, body) {
+  const c = st.brand;
+  const V = st.virt;
+  return [
+    `# ================================================================`,
+    `#  ${c} (${label}) - ${s.name}`,
+    ...(req ? [`#  Syarat: ${req}`] : []),
+    `#  LAN ${s.realSubnet} terlihat sebagai IP virtual ${s.virtualSubnet}`,
+    `#  Paste semua baris ini di Winbox > New Terminal, lalu Enter.`,
+    `#  Aman dijalankan ulang. Bila rentang IP virtual ${V.text} sudah`,
+    `#  dipakai di router ini, script berhenti dengan pesan GAGAL dan`,
+    `#  tidak mengubah apa pun.`,
+    `# ================================================================`,
+    `{`,
+    ...mtCheckLines(st),
+    `:if ($err != "") do={`,
+    `:put ("GAGAL: rentang IP virtual ${V.text} bentrok dengan " . $err)`,
+    `:put "Tidak ada yang diubah. Ganti rentang IP virtual di panel (Pengaturan > Jaringan), lalu salin script yang baru."`,
+    `:log error ("${c} GAGAL: rentang IP virtual ${V.text} bentrok dengan " . $err)`,
+    `} else={`,
+    ...body,
+    `}`,
+    `}`,
+  ].join("\n");
+}
+// Bagian yang sama untuk semua jalur: NETMAP, interface list LAN, pesan akhir
+function mtCommon(s, st, iface, label) {
+  const c = st.brand;
+  return [
+    `# IP virtual (NETMAP): ${s.virtualSubnet} <-> ${s.realSubnet}`,
+    ...cleanupLines(st, "nat"),
+    ...cleanupLines(st, "filter"),
+    `/ip firewall nat add chain=srcnat src-address=${s.realSubnet} out-interface=${iface} action=netmap to-addresses=${s.virtualSubnet} comment="${c}"`,
+    `/ip firewall nat add chain=dstnat dst-address=${s.virtualSubnet} action=netmap to-addresses=${s.realSubnet} comment="${c}"`,
+    `:do { /ip firewall nat move [find where comment="${c}" && chain="dstnat"] destination=0 } on-error={}`,
+    `:do { /ip firewall nat move [find where comment="${c}" && chain="srcnat"] destination=0 } on-error={}`,
+    `# Firewall bawaan MikroTik hanya menerima akses dari interface list LAN`,
+    ...cleanupLines(st, "list"),
+    `:if ([:len [/interface list find where name="LAN"]] > 0) do={ /interface list member add list=LAN interface=${iface} comment="${c}" } else={ :put "Catatan: interface list LAN tidak ada. Bila firewall memblokir input dari ${iface}, izinkan secara manual." }`,
+    `:put "${c} (${label}) terpasang. LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}"`,
+    `:log info "${c} (${label}) terpasang: LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}"`,
+  ];
 }
 // Kunci acak per router ZeroTier: script MikroTik memakainya untuk melapor Node ID ke panel
 function ensureJoinKey(site) {
@@ -618,143 +907,72 @@ function mikrotikScriptZt(s, st) {
   const z = st.zt || {};
   const nw = z.nwid || "NETWORK_ID";
   const vps = z.vpsIp || "IP_ZEROTIER_VPS";
-  return [
-    `# ================================================================`,
-    `#  ${c} (ZeroTier) - ${s.name}`,
-    `#  Syarat: RouterOS v7 dengan paket zerotier (router ARM/ARM64).`,
-    `#  Paste semua baris ini di Winbox > New Terminal, lalu Enter.`,
-    `#  Aman dijalankan ulang (pengaturan lama "${c}" dihapus dulu).`,
-    `# ================================================================`,
-    ``,
-    `# 1) Gabung ke jaringan ZeroTier VPS (${nw})`,
-    `/zerotier enable zt1`,
-    `/zerotier interface remove [find where name="${ZT_IFACE_MT}"]`,
-    `/zerotier interface add name=${ZT_IFACE_MT} network=${nw} instance=zt1 allow-managed=yes disabled=no comment="${c}"`,
-    ``,
-    `# 2) Route ke VPS ACS (URL ACS ONT tetap http://${st.tun.local}:${ACS_PORT})`,
+  const body = [
+    `# Hapus pengaturan lama`,
+    ...ifaceCleanup("zt"),
     ...cleanupLines(st, "route"),
-    `/ip route add dst-address=${st.tun.local}/32 gateway=${vps} comment="${c}"`,
-    ``,
-    `# 3) IP virtual ONT (NETMAP) - ONT ${s.realSubnet} terlihat di VPS sebagai ${s.virtualSubnet}`,
-    ...cleanupLines(st, "nat"),
-    `/ip firewall nat add chain=srcnat src-address=${s.realSubnet} dst-address=${st.tun.local} action=netmap to-addresses=${s.virtualSubnet} comment="${c} - ONT ke IP virtual"`,
-    `/ip firewall nat add chain=dstnat in-interface=${ZT_IFACE_MT} dst-address=${s.virtualSubnet} action=netmap to-addresses=${s.realSubnet} comment="${c} - IP virtual ke ONT"`,
-    `/ip firewall nat move [find where comment="${c} - IP virtual ke ONT"] destination=0`,
-    `/ip firewall nat move [find where comment="${c} - ONT ke IP virtual"] destination=0`,
-    ``,
-    `# 4) Izinkan lalu lintas ACS <-> ONT`,
-    ...cleanupLines(st, "filter"),
-    `/ip firewall filter add chain=forward in-interface=${ZT_IFACE_MT} dst-address=${s.realSubnet} action=accept comment="${c} - ACS ke ONT"`,
-    `/ip firewall filter add chain=forward src-address=${s.realSubnet} out-interface=${ZT_IFACE_MT} action=accept comment="${c} - ONT ke ACS"`,
-    `/ip firewall filter add chain=input in-interface=${ZT_IFACE_MT} src-address=${vps} action=accept comment="${c} - remote dari VPS"`,
-    `/ip firewall filter move [find where comment="${c} - ONT ke ACS"] destination=0`,
-    `/ip firewall filter move [find where comment="${c} - ACS ke ONT"] destination=0`,
-    `/ip firewall filter move [find where comment="${c} - remote dari VPS"] destination=0`,
-    ``,
+    `# Gabung ke jaringan ZeroTier VPS (${nw})`,
+    `/zerotier enable zt1`,
+    `/zerotier interface add name=${ZT_IFACE_MT} network=${nw} instance=zt1 allow-managed=yes disabled=no comment="${c}"`,
+    `# Route: jaringan VPN ${st.tun.net} dan IP virtual semua router (${st.virt.blockText}) lewat VPS`,
+    `/ip route add dst-address=${st.tun.net} gateway=${vps} comment="${c}"`,
+    `/ip route add dst-address=${st.virt.blockText} gateway=${vps} comment="${c}"`,
+    ...mtCommon(s, st, ZT_IFACE_MT, "ZeroTier"),
     ...(s.joinKey && st.panelUrl
       ? [
-          `# 5) Laporkan Node ID router ini ke panel, supaya router langsung dipilih otomatis`,
+          `# Laporkan Node ID router ini ke panel, supaya router langsung dipilih otomatis`,
           `:do { :delay 3s; :local nid [:pick [/zerotier get [find where name="zt1"] identity] 0 10]; /tool fetch url=("${st.panelUrl}/api/zt/join\\?k=${s.joinKey}&n=" . $nid) check-certificate=no keep-result=no; :put ("Node ID " . $nid . " terdaftar di panel.") } on-error={ :put "Node ID belum terlapor ke panel. Pilih router ini secara manual di tab Ringkasan." }`,
-          ``,
-          `:put "${c} (ZeroTier) selesai dipasang. Cek status router di panel."`,
         ]
-      : [`:put "${c} (ZeroTier) selesai dipasang. Buka panel lalu pilih router ini di daftar yang bergabung."`]),
-  ].join("\n");
+      : [`:put "Buka panel lalu pilih router ini di daftar yang bergabung."`]),
+  ];
+  return mtWrap(s, st, "ZeroTier", "RouterOS v7 dengan paket zerotier (router ARM/ARM64).", body);
 }
 function mikrotikScriptWg(s, st) {
   const c = st.brand;
   const w = st.wg || {};
-  const vps = w.vpsIp || "IP_WIREGUARD_VPS";
-  const pre = parseCidr(w.subnet || "10.66.0.0/24");
-  return [
-    `# ================================================================`,
-    `#  ${c} (WireGuard) - ${s.name}`,
-    `#  Syarat: RouterOS v7 (semua jenis router).`,
-    `#  Paste semua baris ini di Winbox > New Terminal, lalu Enter.`,
-    `#  Aman dijalankan ulang (pengaturan lama "${c}" dihapus dulu).`,
-    `# ================================================================`,
-    ``,
-    `# 1) Interface WireGuard ke VPS ${st.publicIp || "IP_PUBLIK_VPS"}:${w.port || 51820}`,
-    `/ip address remove [find where interface="${WG_IFACE_MT}"]`,
-    `/interface wireguard peers remove [find where interface="${WG_IFACE_MT}"]`,
-    `/interface wireguard remove [find where name="${WG_IFACE_MT}"]`,
-    `/interface wireguard add name=${WG_IFACE_MT} private-key="${s.wgPriv || "KUNCI_ROUTER"}" mtu=1420 comment="${c}"`,
-    `/interface wireguard peers add interface=${WG_IFACE_MT} public-key="${w.pub || "KUNCI_VPS"}" endpoint-address=${st.publicIp || "IP_PUBLIK_VPS"} endpoint-port=${w.port || 51820} allowed-address=${w.subnet || "10.66.0.0/24"},${st.tun.local}/32 persistent-keepalive=25s comment="${c}"`,
-    `/ip address add address=${s.wgIp || "IP_ROUTER"}/${pre ? pre.prefix : 24} interface=${WG_IFACE_MT} comment="${c}"`,
-    ``,
-    `# 2) Route ke VPS ACS (URL ACS ONT tetap http://${st.tun.local}:${ACS_PORT})`,
+  const ep = st.publicIp || "IP_PUBLIK_VPS";
+  const body = [
+    `# Hapus pengaturan lama`,
+    ...ifaceCleanup("wg"),
     ...cleanupLines(st, "route"),
-    `/ip route add dst-address=${st.tun.local}/32 gateway=${vps} comment="${c}"`,
-    ``,
-    `# 3) IP virtual ONT (NETMAP) - ONT ${s.realSubnet} terlihat di VPS sebagai ${s.virtualSubnet}`,
-    ...cleanupLines(st, "nat"),
-    `/ip firewall nat add chain=srcnat src-address=${s.realSubnet} dst-address=${st.tun.local} action=netmap to-addresses=${s.virtualSubnet} comment="${c} - ONT ke IP virtual"`,
-    `/ip firewall nat add chain=dstnat in-interface=${WG_IFACE_MT} dst-address=${s.virtualSubnet} action=netmap to-addresses=${s.realSubnet} comment="${c} - IP virtual ke ONT"`,
-    `/ip firewall nat move [find where comment="${c} - IP virtual ke ONT"] destination=0`,
-    `/ip firewall nat move [find where comment="${c} - ONT ke IP virtual"] destination=0`,
-    ``,
-    `# 4) Izinkan lalu lintas ACS <-> ONT`,
-    ...cleanupLines(st, "filter"),
-    `/ip firewall filter add chain=forward in-interface=${WG_IFACE_MT} dst-address=${s.realSubnet} action=accept comment="${c} - ACS ke ONT"`,
-    `/ip firewall filter add chain=forward src-address=${s.realSubnet} out-interface=${WG_IFACE_MT} action=accept comment="${c} - ONT ke ACS"`,
-    `/ip firewall filter add chain=input in-interface=${WG_IFACE_MT} src-address=${vps} action=accept comment="${c} - remote dari VPS"`,
-    `/ip firewall filter move [find where comment="${c} - ONT ke ACS"] destination=0`,
-    `/ip firewall filter move [find where comment="${c} - ACS ke ONT"] destination=0`,
-    `/ip firewall filter move [find where comment="${c} - remote dari VPS"] destination=0`,
-    ``,
-    `:put "${c} (WireGuard) selesai dipasang. Cek: /interface wireguard peers print"`,
-  ].join("\n");
+    `# Interface WireGuard ke VPS ${ep}:${w.port || 51820}`,
+    `/interface wireguard add name=${WG_IFACE_MT} private-key="${s.wgPriv || "KUNCI_ROUTER"}" mtu=1420 comment="${c}"`,
+    `/interface wireguard peers add interface=${WG_IFACE_MT} public-key="${w.pub || "KUNCI_VPS"}" endpoint-address=${ep} endpoint-port=${w.port || 51820} allowed-address=${st.tun.net},${st.virt.blockText} persistent-keepalive=25s comment="${c}"`,
+    `/ip address add address=${s.wgIp || s.tunnelIp}/${st.tun.cidr.prefix} interface=${WG_IFACE_MT} comment="${c}"`,
+    `# Route: IP virtual semua router (${st.virt.blockText}) lewat VPS`,
+    `/ip route add dst-address=${st.virt.blockText} gateway=${WG_IFACE_MT} comment="${c}"`,
+    ...mtCommon(s, st, WG_IFACE_MT, "WireGuard"),
+  ];
+  return mtWrap(s, st, "WireGuard", "RouterOS v7 (semua jenis router).", body);
 }
 function mikrotikScript(s, st) {
   if (isZt(s)) return mikrotikScriptZt(s, st);
   if (isWg(s)) return mikrotikScriptWg(s, st);
   const c = st.brand;
-  return [
-    `# ================================================================`,
-    `#  ${c} - ${s.name}`,
-    `#  Paste semua baris ini di Winbox > New Terminal, lalu Enter.`,
-    `#  Aman dijalankan ulang (pengaturan lama "${c}" dihapus dulu).`,
-    `# ================================================================`,
-    ``,
-    st.useIpsec ? `# 1) Sambungan VPN L2TP/IPsec ke VPS` : `# 1) Sambungan VPN L2TP ke VPS (tanpa IPsec)`,
-    `/interface l2tp-client remove [find where name="l2tp-acs"]`,
-    st.useIpsec
-      ? `/interface l2tp-client add name=l2tp-acs connect-to=${st.publicIp || "IP_PUBLIK_VPS"} user="${s.username}" password="${s.password}" use-ipsec=yes ipsec-secret="${st.psk || "PSK_VPS"}" add-default-route=no disabled=no comment="${c}"`
-      : `/interface l2tp-client add name=l2tp-acs connect-to=${st.publicIp || "IP_PUBLIK_VPS"} user="${s.username}" password="${s.password}" add-default-route=no disabled=no comment="${c}"`,
-    ``,
-    `# 2) Route ke VPS ACS`,
+  const ep = st.publicIp || "IP_PUBLIK_VPS";
+  const ipsec = st.useIpsec ? ` use-ipsec=yes ipsec-secret="${st.psk || "PSK_VPS"}"` : "";
+  const body = [
+    `# Hapus pengaturan lama`,
+    ...ifaceCleanup("l2tp"),
     ...cleanupLines(st, "route"),
-    `/ip route add dst-address=${st.tun.net} gateway=l2tp-acs comment="${c}"`,
-    ``,
-    `# 3) IP virtual ONT (NETMAP) - ONT ${s.realSubnet} terlihat di VPS sebagai ${s.virtualSubnet}`,
-    ...cleanupLines(st, "nat"),
-    `/ip firewall nat add chain=srcnat src-address=${s.realSubnet} dst-address=${st.tun.net} action=netmap to-addresses=${s.virtualSubnet} comment="${c} - ONT ke IP virtual"`,
-    `/ip firewall nat add chain=dstnat in-interface=l2tp-acs dst-address=${s.virtualSubnet} action=netmap to-addresses=${s.realSubnet} comment="${c} - IP virtual ke ONT"`,
-    `/ip firewall nat move [find where comment="${c} - IP virtual ke ONT"] destination=0`,
-    `/ip firewall nat move [find where comment="${c} - ONT ke IP virtual"] destination=0`,
-    ``,
-    `# 4) Izinkan lalu lintas ACS <-> ONT`,
-    ...cleanupLines(st, "filter"),
-    `/ip firewall filter add chain=forward in-interface=l2tp-acs dst-address=${s.realSubnet} action=accept comment="${c} - ACS ke ONT"`,
-    `/ip firewall filter add chain=forward src-address=${s.realSubnet} out-interface=l2tp-acs action=accept comment="${c} - ONT ke ACS"`,
-    `/ip firewall filter add chain=input in-interface=l2tp-acs src-address=${st.tun.local} action=accept comment="${c} - remote dari VPS"`,
-    `/ip firewall filter move [find where comment="${c} - ONT ke ACS"] destination=0`,
-    `/ip firewall filter move [find where comment="${c} - ACS ke ONT"] destination=0`,
-    `/ip firewall filter move [find where comment="${c} - remote dari VPS"] destination=0`,
-    ``,
-    `:put "${c} selesai dipasang. Cek status: /interface l2tp-client print"`,
-  ].join("\n");
+    st.useIpsec ? `# Sambungan L2TP/IPsec ke VPS ${ep}` : `# Sambungan L2TP ke VPS ${ep} (tanpa IPsec)`,
+    `/interface l2tp-client add name=${L2TP_IFACE_MT} connect-to=${ep} user="${s.username}" password="${s.password}"${ipsec} add-default-route=no disabled=no comment="${c}"`,
+    `# Route: jaringan VPN ${st.tun.net} dan IP virtual semua router (${st.virt.blockText}) lewat VPS`,
+    `/ip route add dst-address=${st.tun.net} gateway=${L2TP_IFACE_MT} comment="${c}"`,
+    `/ip route add dst-address=${st.virt.blockText} gateway=${L2TP_IFACE_MT} comment="${c}"`,
+    ...mtCommon(s, st, L2TP_IFACE_MT, st.useIpsec ? "L2TP/IPsec" : "L2TP"),
+  ];
+  return mtWrap(s, st, "L2TP", "RouterOS v6.41 ke atas atau v7.", body);
 }
 function mikrotikRemoveScript(st) {
   const c = st.brand;
   return [
     `# Hapus semua pengaturan ${c} dari MikroTik`,
-    `/interface l2tp-client remove [find where name="l2tp-acs"]`,
-    `:do { /zerotier interface remove [find where name="${ZT_IFACE_MT}"] } on-error={}`,
-    `:do { /interface wireguard peers remove [find where interface="${WG_IFACE_MT}"]; /interface wireguard remove [find where name="${WG_IFACE_MT}"] } on-error={}`,
+    ...ifaceCleanup(""),
     ...cleanupLines(st, "route"),
     ...cleanupLines(st, "nat"),
     ...cleanupLines(st, "filter"),
+    ...cleanupLines(st, "list"),
     `:put "Pengaturan ${c} sudah dihapus."`,
   ].join("\n");
 }
@@ -786,6 +1004,7 @@ function siteView(s, st, links, h, now) {
     wgIp: s.wgIp || "",
     wgPub: s.wgPub || "",
     wgStale: !!s.wgStale,
+    netStale: !!s.netStale,
     wg: isWg(s) ? wgPeerView(s) : null,
     ztNode: s.ztNode || "",
     ztIp: s.ztIp || "",
@@ -816,45 +1035,35 @@ function validateSite(d, input, existing) {
   if (d.sites.some((s) => s !== existing && s.name.toLowerCase() === name.toLowerCase()))
     return "Nama router sudah dipakai.";
   const sub = parseCidr(input.realSubnet);
-  if (!sub) return "Subnet ONT tidak valid. Contoh yang benar: 10.0.0.0/24";
-  if (sub.prefix < 16 || sub.prefix > 29) return "Ukuran subnet ONT harus antara /16 sampai /29.";
-  if (!sub.aligned)
-    return `Subnet ONT harus ditulis dari alamat awalnya. Mungkin maksud Anda ${sub.text}`;
+  if (!sub) return "Subnet LAN tidak valid. Contoh yang benar: 192.168.10.0/24";
+  if (sub.prefix < 16 || sub.prefix > 29) return "Ukuran subnet LAN harus antara /16 sampai /29.";
+  if (!sub.aligned) return `Subnet LAN harus ditulis dari alamat awalnya. Mungkin maksud Anda ${sub.text}`;
   const T = tun(d);
-  if (overlap(sub, T.cidr)) return `Subnet ONT tidak boleh bentrok dengan jaringan VPN ${T.net}.`;
+  if (overlap(sub, T.cidr)) return `Subnet LAN tidak boleh bentrok dengan jaringan VPN ${T.net}.`;
+  const V = vcfg(d);
+  if (overlap(sub, V.range)) return `Subnet LAN ${sub.text} bentrok dengan rentang IP virtual ${V.text}. Ganti rentang IP virtual di Pengaturan → Jaringan.`;
+  if (overlap(sub, CGNAT)) return "Subnet LAN tidak boleh di 100.64.0.0/10 (CGNAT).";
   const zc = ztCfg(d);
   const zsub = zc && parseCidr(zc.subnet);
   if (input.transport === "zt" && !addonInstalled(d, "zerotier")) return "Aplikasi ZeroTier belum dipasang. Pasang dulu di menu Aplikasi.";
   if (input.transport === "zt" && !zc) return "ZeroTier belum diatur. Buka menu ZeroTier di panel, lalu hubungkan VPS ke jaringan.";
-  if (zsub && overlap(sub, zsub)) return `Subnet ONT tidak boleh bentrok dengan jaringan ZeroTier ${zc.subnet}.`;
-  const wc = wgCfg(d);
-  const wsub = wc && parseCidr(wc.subnet);
-  if (input.transport === "wg" && !addonInstalled(d, "wireguard")) return "WireGuard belum siap di VPS. Jalankan ulang install.sh.";
-  if (input.transport === "wg" && !wc) return "WireGuard belum siap di VPS. Buka menu WireGuard untuk memeriksa.";
-  if (wsub && overlap(sub, wsub)) return `Subnet ONT tidak boleh bentrok dengan jaringan WireGuard ${wc.subnet}.`;
+  if (zsub && overlap(sub, zsub)) return `Subnet LAN tidak boleh bentrok dengan jaringan ZeroTier ${zc.subnet}.`;
+  if (input.transport === "wg" && !wgCfg(d)) return "WireGuard belum siap di VPS. Jalankan ulang install.sh.";
   if (input.ztNode && !/^[0-9a-f]{10}$/i.test(String(input.ztNode).trim())) return "Node ID ZeroTier harus 10 karakter (0-9, a-f). Lihat di Winbox → ZeroTier.";
   const others = d.sites.filter((s) => s !== existing);
-  if (others.some((o) => overlap(sub, parseCidr(o.virtualSubnet))))
-    return "Subnet ONT bentrok dengan IP virtual router lain.";
   const vtext = String(input.virtualSubnet || "").trim();
   if (vtext) {
     const v = parseCidr(vtext);
-    if (!v) return "IP virtual tidak valid. Contoh yang benar: 10.20.1.0/24";
-    if (!v.aligned) return `IP virtual harus ditulis dari alamat awalnya. Mungkin maksud Anda ${v.text}`;
-    if (v.prefix !== sub.prefix)
-      return `Ukuran IP virtual harus sama dengan subnet ONT (/${sub.prefix}). Contoh: ${intToIp(v.net)}/${sub.prefix}`;
-    if (!isPrivateCidr(v)) return "IP virtual harus IP private: 10.x.x.x, 172.16-31.x.x, atau 192.168.x.x.";
-    if (overlap(v, T.cidr)) return `IP virtual tidak boleh bentrok dengan jaringan VPN ${T.net}.`;
-    if (overlap(v, sub)) return "IP virtual tidak boleh sama dengan subnet ONT asli.";
-    if (zsub && overlap(v, zsub)) return `IP virtual tidak boleh bentrok dengan jaringan ZeroTier ${zc.subnet}.`;
-    if (wsub && overlap(v, wsub)) return `IP virtual tidak boleh bentrok dengan jaringan WireGuard ${wc.subnet}.`;
+    if (!v || !v.aligned) return "IP virtual tidak valid. Pilih dari daftar.";
+    if (v.prefix !== sub.prefix) return `Ukuran IP virtual harus sama dengan subnet LAN (/${sub.prefix}). Pilih ulang dari daftar.`;
+    if (!cidrCovers(V.range, v) || v.net + v.size > vLimit(V)) return `IP virtual harus di dalam rentang ${V.text}. Pilih dari daftar.`;
     const clash = others.find((o) => overlap(v, parseCidr(o.virtualSubnet)));
-    if (clash) return `IP virtual ${v.text} sudah dipakai router "${clash.name}" (${clash.virtualSubnet}). Pilih yang lain.`;
-    const clashReal = others.find((o) => overlap(v, parseCidr(o.realSubnet)));
-    if (clashReal) return `IP virtual ${v.text} bentrok dengan subnet ONT asli router "${clashReal.name}" (${clashReal.realSubnet}).`;
+    if (clash) return `IP virtual ${v.text} sudah dipakai router "${clash.name}". Pilih yang lain.`;
+  } else if (!vFreeList(d, sub.prefix, { except: existing && existing.id, max: 1 }).length) {
+    return `Rentang IP virtual ${V.text} penuh untuk LAN /${sub.prefix}. Perbesar jumlah router di Pengaturan → Jaringan.`;
   }
   if (existing && (existing.forwards || []).some((f) => f.target === "lan" && !inSubnet(f.lanIp, sub)))
-    return "Ada port forwarding ke perangkat di luar subnet ONT baru. Hapus port forwarding itu dulu.";
+    return "Ada port forwarding ke perangkat di luar subnet LAN baru. Hapus port forwarding itu dulu.";
   return null;
 }
 function inSubnet(ip, sub) {
@@ -886,7 +1095,7 @@ function validateForward(d, site, b) {
     if (ipToInt(lanIp) === null) return { error: "IP perangkat tidak valid. Contoh: 10.0.0.25" };
     const real = parseCidr(site.realSubnet);
     if (!inSubnet(lanIp, real))
-      return { error: `IP perangkat harus di dalam subnet ONT router ini (${site.realSubnet}).` };
+      return { error: `IP perangkat harus di dalam subnet LAN router ini (${site.realSubnet}).` };
   }
   const used = usedPublicPorts(d);
   const protos = proto === "both" ? ["tcp", "udp"] : [proto];
@@ -1016,7 +1225,7 @@ async function runTestStep(site, key, st) {
   if (key === "ping-mt") {
     const r = await run("ping", ["-c", "2", "-W", "1", site.tunnelIp]);
     if (r.code === -2) return { ok: null, detail: "Dilewati: perintah ping tidak ada di VPS", hint: "Pasang dengan: apt install iputils-ping" };
-    return r.code === 0 ? { ok: true, detail: "MikroTik membalas" } : { ok: false, detail: "MikroTik tidak membalas", hint: "Cek apakah firewall MikroTik memblokir ping dari l2tp-acs." };
+    return r.code === 0 ? { ok: true, detail: "MikroTik membalas" } : { ok: false, detail: "MikroTik tidak membalas", hint: "Cek apakah firewall MikroTik memblokir ping dari gbk-l2tp." };
   }
   if (key === "route") {
     const r = await run("ip", ["route", "get", gw]);
@@ -1278,12 +1487,12 @@ function ztFreeIp(sub, used, start) {
 function ztConflict(d, sub) {
   const T = tun(d);
   if (overlap(sub, T.cidr)) return `Bentrok dengan jaringan VPN L2TP ${T.net}.`;
-  if (overlap(sub, parseCidr(VIRTUAL_POOL))) return `Bentrok dengan rentang IP virtual ${VIRTUAL_POOL}.`;
+  if (overlap(sub, vcfg(d).block)) return `Bentrok dengan rentang IP virtual ${vcfg(d).blockText}.`;
   if (overlap(sub, parseCidr("172.17.0.0/16"))) return "Bentrok dengan jaringan Docker 172.17.0.0/16.";
   const wc = wgCfg(d);
   if (wc && overlap(sub, parseCidr(wc.subnet))) return `Bentrok dengan jaringan WireGuard ${wc.subnet}.`;
   for (const o of d.sites) {
-    if (overlap(sub, parseCidr(o.realSubnet))) return `Bentrok dengan subnet ONT router "${o.name}" (${o.realSubnet}).`;
+    if (overlap(sub, parseCidr(o.realSubnet))) return `Bentrok dengan LAN router "${o.name}" (${o.realSubnet}).`;
     if (overlap(sub, parseCidr(o.virtualSubnet))) return `Bentrok dengan IP virtual router "${o.name}" (${o.virtualSubnet}).`;
   }
   return null;
@@ -1720,54 +1929,27 @@ function wgKeypair() {
   const b64 = (u) => Buffer.from(u, "base64url").toString("base64");
   return { priv: b64(privateKey.export({ format: "jwk" }).d), pub: b64(publicKey.export({ format: "jwk" }).x) };
 }
+// WireGuard memakai jaringan VPN yang sama dengan L2TP: IP router = IP tetap VPN router itu
 function wgCfg(d) {
   const w = d && d.settings && d.settings.wg;
-  return w && w.pub && addonInstalled(d, "wireguard") ? w : null;
-}
-// Rentang bawaan 10.66.0.0/24; bila bentrok dicari 10.66.x.0/24 berikutnya
-function wgSuggest(d) {
-  for (let i = 0; i < 256; i++) {
-    const c = parseCidr(`10.66.${i}.0/24`);
-    if (!wgSubnetConflict(d, c)) return c.text;
-  }
-  return "";
-}
-function wgSubnetConflict(d, sub) {
+  if (!(w && w.pub && addonInstalled(d, "wireguard"))) return null;
   const T = tun(d);
-  if (overlap(sub, T.cidr)) return `Bentrok dengan jaringan VPN L2TP ${T.net}.`;
-  if (overlap(sub, parseCidr(VIRTUAL_POOL))) return `Bentrok dengan rentang IP virtual ${VIRTUAL_POOL}.`;
-  if (overlap(sub, parseCidr("172.17.0.0/16"))) return "Bentrok dengan jaringan Docker 172.17.0.0/16.";
-  const z = ztCfg(d);
-  if (z && z.subnet && overlap(sub, parseCidr(z.subnet))) return `Bentrok dengan jaringan ZeroTier ${z.subnet}.`;
-  for (const o of d.sites) {
-    if (overlap(sub, parseCidr(o.realSubnet))) return `Bentrok dengan subnet ONT router "${o.name}" (${o.realSubnet}).`;
-    if (overlap(sub, parseCidr(o.virtualSubnet))) return `Bentrok dengan IP virtual router "${o.name}" (${o.virtualSubnet}).`;
-  }
-  return null;
+  return Object.assign({}, w, { subnet: T.net, vpsIp: T.local });
 }
 function wgAllocIp(d, site) {
-  const w = d.settings.wg;
-  const sub = parseCidr(w.subnet);
-  const used = new Set([w.vpsIp]);
-  for (const o of d.sites) if (o !== site && isWg(o) && o.wgIp) used.add(o.wgIp);
-  if (site.wgIp && inSubnet(site.wgIp, sub) && !used.has(site.wgIp)) return site.wgIp;
-  for (let n = sub.net + 2; n < sub.net + sub.size - 1; n++) {
-    const ip = intToIp(n);
-    if (!used.has(ip)) return ip;
-  }
-  return null;
+  return site.tunnelIp || null;
 }
 // Siapkan router untuk WireGuard: kunci + IP
 function wgPrepare(d, site) {
   if (!site.wgPriv || !site.wgPub) Object.assign(site, (({ priv, pub }) => ({ wgPriv: priv, wgPub: pub }))(wgKeypair()));
   const ip = wgAllocIp(d, site);
-  if (!ip) return { error: "Rentang IP WireGuard penuh. Perbesar rentangnya di menu WireGuard." };
+  if (!ip) return { error: "Router belum punya IP VPN." };
   site.wgIp = ip;
   return { ok: true };
 }
 function wgConfText(d) {
-  const w = d.settings.wg;
-  const pre = parseCidr(w.subnet).prefix;
+  const w = wgCfg(d);
+  const pre = 32;
   const peers = d.sites.filter((s) => isWg(s) && s.wgPub && s.wgIp);
   const head = (full) =>
     [`# Dibuat otomatis oleh Gerbangku - jangan diedit manual.`, `[Interface]`, ...(full ? [`Address = ${w.vpsIp}/${pre}`, `Table = off`] : []), `ListenPort = ${w.port}`, `PrivateKey = ${w.priv}`].join("\n");
@@ -1792,15 +1974,18 @@ async function wgApply(d) {
     const r = await run("wg", ["syncconf", WG_IFACE, tmp]);
     try { fs.unlinkSync(tmp); } catch (e) { /* abaikan */ }
     if (r.code !== 0) return { error: "wg syncconf gagal: " + r.out.trim() };
-    // Alamat interface ikut rentang terbaru
-    const pre = parseCidr(w.subnet).prefix;
+    // Alamat interface ikut jaringan VPN terbaru (/32: tiap router diberi route sendiri)
+    const pre = 32;
     const a = await run("ip", ["-o", "-4", "addr", "show", "dev", WG_IFACE]);
     if (!a.out.includes(`${w.vpsIp}/${pre}`)) {
       await run("ip", ["addr", "flush", "dev", WG_IFACE]);
       await run("ip", ["addr", "add", `${w.vpsIp}/${pre}`, "dev", WG_IFACE]);
     }
   }
-  for (const s of d.sites.filter((x) => isWg(x) && x.wgIp)) await run("ip", ["route", "replace", s.virtualSubnet, "dev", WG_IFACE]);
+  for (const s of d.sites.filter((x) => isWg(x) && x.wgIp)) {
+    await run("ip", ["route", "replace", `${s.wgIp}/32`, "dev", WG_IFACE, "src", w.vpsIp]);
+    await run("ip", ["route", "replace", s.virtualSubnet, "dev", WG_IFACE, "src", w.vpsIp]);
+  }
   await wgFirewall(w.port);
   return { ok: true };
 }
@@ -1852,28 +2037,24 @@ async function wgStatus(d) {
     iface: WG_IFACE,
     pub: w.pub || "",
     port: w.port || 51820,
-    subnet: w.subnet || "",
-    vpsIp: w.vpsIp || "",
+    subnet: tun(d).net,
+    vpsIp: tun(d).local,
     endpoint: `${st.publicIp || "IP_PUBLIK_VPS"}:${w.port || 51820}`,
-    suggest: wgSuggest(d),
     sites,
   };
 }
 async function wgSetupCore() {
   const d = loadData();
   const old = d.settings.wg || {};
-  const sub = old.subnet && !wgSubnetConflict(d, parseCidr(old.subnet)) ? old.subnet : wgSuggest(d);
-  if (!sub) return { error: "Tidak ada rentang 10.66.x.0/24 yang bebas. Atur rentang L2TP/ZeroTier/IP virtual dulu." };
-  const c = parseCidr(sub);
   const keys = old.priv && old.pub ? { priv: old.priv, pub: old.pub } : wgKeypair();
-  d.settings.wg = { port: old.port || 51820, subnet: c.text, vpsIp: intToIp(c.net + 1), priv: keys.priv, pub: keys.pub };
+  d.settings.wg = { port: old.port || 51820, priv: keys.priv, pub: keys.pub };
   const A = (d.settings.addons = d.settings.addons || {});
   A.wireguard = Object.assign({}, A.wireguard || {}, { installed: true, at: (A.wireguard && A.wireguard.at) || new Date().toISOString() });
   saveData(d);
   const r = await wgApply(d);
   if (r.error) return { error: r.error };
   await ensureLoAddr(d);
-  return { detail: `${WG_IFACE} ${d.settings.wg.vpsIp}/${c.prefix} · UDP ${d.settings.wg.port}` };
+  return { detail: `${WG_IFACE} ${tun(d).local}/32 · UDP ${d.settings.wg.port}` };
 }
 // WireGuard bagian inti: dipasang install.sh; kunci dan wg0 disiapkan otomatis saat panel menyala
 async function wgEnsureCore() {
@@ -5445,7 +5626,45 @@ async function handleApi(req, res, url) {
     return send(res, 200, `OK ${site.ztIp}`);
   }
 
+  // --- Rentang IP virtual: daftar pilihan beserta hasil pemeriksaan bentrok ---
+  // Boleh tanpa login selama wizard pemasangan awal (belum ada password admin)
+  if (p === "/api/virtual" && method === "GET" && (authed(req) || !loadData().admin)) {
+    const d = loadData();
+    const V = vcfg(d);
+    const size = VIRTUAL_SIZES[url.searchParams.get("size")] ? parseInt(url.searchParams.get("size"), 10) : V.size;
+    const nets = await vpsNets();
+    const res1 = (base, sz) => {
+      const c = vCheck(d, base, sz, nets);
+      return c.error ? { ok: false, error: c.error } : { ok: true, range: c.range.text, block: c.block.text, warns: c.warns };
+    };
+    const choices = VIRTUAL_CHOICES.map((b) => Object.assign({ base: b, cls: vClass(parseCidr(b + "/32")) }, res1(b, size)));
+    const out = { cur: vView(d), size, sizes: Object.keys(VIRTUAL_SIZES).map(Number), choices, nets: nets.map((x) => ({ net: x.text, dev: x.dev })), vpn: tun(d).net };
+    const base = url.searchParams.get("base");
+    if (base) out.check = Object.assign({ base }, res1(base, size));
+    return send(res, 200, out);
+  }
+
   if (!authed(req)) return send(res, 401, { error: "Silakan login dulu." });
+
+  if (p === "/api/virtual/free" && method === "GET") {
+    const d = loadData();
+    const pre = parseInt(url.searchParams.get("prefix"), 10);
+    if (!(pre >= 16 && pre <= 29)) return send(res, 400, { error: "Ukuran LAN /16 sampai /29." });
+    const except = String(url.searchParams.get("except") || "");
+    const V = vcfg(d);
+    if (pre < V.range.prefix) return send(res, 200, { range: V.text, list: [], note: `LAN /${pre} lebih besar dari rentang IP virtual ${V.text}.` });
+    return send(res, 200, { range: V.text, list: vFreeList(d, pre, { except, max: 256 }) });
+  }
+  if (p === "/api/virtual" && method === "PUT") {
+    const d = loadData();
+    const r = await setVirtual(d, body);
+    if (r.error) return send(res, 400, { error: r.error });
+    if (!r.changed) return send(res, 200, { ok: true, changed: false });
+    saveData(d);
+    logActivity(req, "Rentang IP virtual diganti", `${r.from} → ${r.to}${r.stale ? ` · ${r.stale} router perlu pasang ulang script` : ""}`);
+    await applyAll(d, r.removed);
+    return send(res, 200, { ok: true, changed: true, stale: r.stale, warns: r.warns });
+  }
 
   // --- Alamat VPS: IP otomatis, atau domain custom yang sudah mengarah ke VPS ini ---
   if (p === "/api/vps-address" && method === "POST") {
@@ -5542,7 +5761,8 @@ async function handleApi(req, res, url) {
         useIpsec: st.useIpsec,
         genie: genieOn(),
         genieCidr: st.genieCidr,
-        virtualPool: VIRTUAL_POOL,
+        virtualPool: vcfg(d).text,
+        virtual: vView(d),
         acsUrl: acsUrlOf(st),
         genieUrl: genieUrl(d, st.publicIp),
         genieUrlManual: (d.settings && d.settings.genieUrl) || "",
@@ -6171,12 +6391,12 @@ async function handleApi(req, res, url) {
     }
     const custom = String(body.virtualSubnet || "").trim();
     const virtualSubnet = custom ? parseCidr(custom).text : allocVirtual(d, sub.prefix);
-    if (!virtualSubnet) return send(res, 400, { error: "Rentang IP virtual otomatis penuh. Isi IP virtual secara manual." });
+    if (!virtualSubnet) return send(res, 400, { error: `Rentang IP virtual ${vcfg(d).text} penuh. Perbesar jumlah router di Pengaturan → Jaringan.` });
     let base = String(body.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "router";
-    let username = "acs-" + base;
+    let username = "gbk-" + base;
     let i = 2;
     const manualUsers = manualChapEntries().users;
-    while (d.sites.some((s) => s.username === username) || manualUsers.has(username)) username = `acs-${base}-${i++}`;
+    while (d.sites.some((s) => s.username === username) || manualUsers.has(username)) username = `gbk-${base}-${i++}`;
     const site = {
       id: crypto.randomBytes(6).toString("hex"),
       name: String(body.name).trim(),
@@ -6242,7 +6462,7 @@ async function handleApi(req, res, url) {
   }
 
   // --- Ubah / hapus / tes / riwayat router ---
-  const m = p.match(/^\/api\/sites\/([a-f0-9]{12})(\/(test|test-plan|test-step|reset-password|history|zt-pending|zt-bind|zt-script-done|wg-rekey|wg-script-done))?$/);
+  const m = p.match(/^\/api\/sites\/([a-f0-9]{12})(\/(test|test-plan|test-step|reset-password|history|zt-pending|zt-bind|zt-script-done|wg-rekey|wg-script-done|script-done))?$/);
   if (m) {
     const d = loadData();
     const site = d.sites.find((s) => s.id === m[1]);
@@ -6257,18 +6477,22 @@ async function handleApi(req, res, url) {
       const custom = String(body.virtualSubnet || "").trim();
       let newVirt = site.virtualSubnet;
       if (custom) newVirt = parseCidr(custom).text;
-      else if (sub.prefix !== parseCidr(site.virtualSubnet).prefix) {
+      else if (sub.prefix !== parseCidr(site.virtualSubnet).prefix || !cidrCovers(vcfg(d).range, parseCidr(site.virtualSubnet))) {
         newVirt = allocVirtual(d, sub.prefix, site.id);
-        if (!newVirt) return send(res, 400, { error: "Rentang IP virtual otomatis penuh. Isi IP virtual secara manual." });
+        if (!newVirt) return send(res, 400, { error: `Rentang IP virtual ${vcfg(d).text} penuh. Perbesar jumlah router di Pengaturan → Jaringan.` });
       }
       const changes = [];
       const newName = String(body.name).trim();
       if (newName !== site.name) changes.push(`nama ${site.name} → ${newName}`);
-      if (sub.text !== site.realSubnet) changes.push(`subnet ONT ${site.realSubnet} → ${sub.text}`);
+      if (sub.text !== site.realSubnet) {
+        changes.push(`subnet LAN ${site.realSubnet} → ${sub.text}`);
+        if (site.installedAt) site.netStale = true;
+      }
       if (newVirt !== site.virtualSubnet) {
         changes.push(`IP virtual ${site.virtualSubnet} → ${newVirt}`);
         removed.push(site.virtualSubnet);
         site.virtualSubnet = newVirt;
+        if (site.installedAt) site.netStale = true;
       }
       const newNote = String(body.note || "").trim().slice(0, 120);
       if (newNote !== (site.note || "")) changes.push("catatan");
@@ -6341,13 +6565,22 @@ async function handleApi(req, res, url) {
       await applyAll(d);
       return send(res, 200, { ok: true });
     }
+    if (action === "script-done" && method === "POST") {
+      delete site.netStale;
+      delete site.wgStale;
+      delete site.ztStale;
+      saveData(d);
+      return send(res, 200, { ok: true });
+    }
     if (action === "wg-script-done" && method === "POST") {
+      delete site.netStale;
       delete site.wgStale;
       saveData(d);
       logActivity(req, "Script WireGuard dipasang ulang", site.name);
       return send(res, 200, { ok: true });
     }
     if (action === "zt-script-done" && method === "POST") {
+      delete site.netStale;
       delete site.ztStale;
       saveData(d);
       logActivity(req, "Script ZeroTier dipasang ulang", site.name);
@@ -6408,25 +6641,7 @@ async function handleApi(req, res, url) {
       if ([PORT, 1701, 500, 4500, 9993, ACS_PORT].includes(port)) return send(res, 400, { error: `Port ${port} sudah dipakai layanan lain di VPS.` });
       if (port !== w.port) { ch.push(`port UDP ${w.port} → ${port}`); w.port = port; stale = true; }
     }
-    if (body.subnet !== undefined && String(body.subnet).trim() !== w.subnet) {
-      const sub = parseCidr(String(body.subnet).trim());
-      if (!sub || !sub.aligned) return send(res, 400, { error: "Rentang harus berupa alamat jaringan, contoh 10.66.0.0/24." });
-      if (sub.prefix < 16 || sub.prefix > 28) return send(res, 400, { error: "Ukuran rentang /16 sampai /28." });
-      if (!isPrivateCidr(sub)) return send(res, 400, { error: "Rentang harus IP private." });
-      const bad = wgSubnetConflict(d, sub);
-      if (bad) return send(res, 400, { error: bad });
-      const oldSub = parseCidr(w.subnet);
-      ch.push(`rentang ${w.subnet} → ${sub.text}`);
-      w.subnet = sub.text;
-      w.vpsIp = intToIp(sub.net + 1);
-      // IP router dipindah dengan urutan yang sama bila muat
-      for (const o of d.sites.filter(isWg)) {
-        const off = o.wgIp ? ipToInt(o.wgIp) - oldSub.net : 0;
-        o.wgIp = off > 1 && off < sub.size - 1 ? intToIp(sub.net + off) : "";
-      }
-      for (const o of d.sites.filter(isWg)) if (!o.wgIp) o.wgIp = wgAllocIp(d, o) || "";
-      stale = true;
-    }
+    if (body.subnet !== undefined && String(body.subnet).trim() !== w.subnet) return send(res, 400, { error: "WireGuard memakai jaringan VPN panel. Ubah di Pengaturan → Jaringan." });
     if (!ch.length) return send(res, 200, { ok: true, changed: false });
     const n = d.sites.filter(isWg).length;
     if (stale) for (const o of d.sites.filter(isWg)) o.wgStale = true;
@@ -6574,11 +6789,11 @@ async function handleApi(req, res, url) {
       const priv = [parseCidr("10.0.0.0/8"), parseCidr("172.16.0.0/12"), parseCidr("192.168.0.0/16"), parseCidr("100.64.0.0/10")];
       if (!priv.some((x) => t.net >= x.net && t.net + t.size <= x.net + x.size))
         return send(res, 400, { error: "Jaringan VPN harus memakai IP privat (10.x, 172.16-31.x, 192.168.x, atau 100.64-127.x)." });
-      if (overlap(t, parseCidr(VIRTUAL_POOL))) return send(res, 400, { error: `Bentrok dengan rentang IP virtual otomatis ${VIRTUAL_POOL}.` });
+      if (overlap(t, vcfg(d).block)) return send(res, 400, { error: `Bentrok dengan rentang IP virtual ${vcfg(d).blockText}.` });
       const ztc = ztCfg(d);
       if (ztc && overlap(t, parseCidr(ztc.subnet))) return send(res, 400, { error: `Bentrok dengan jaringan ZeroTier ${ztc.subnet}.` });
       for (const o of d.sites) {
-        if (overlap(t, parseCidr(o.realSubnet))) return send(res, 400, { error: `Bentrok dengan subnet ONT router "${o.name}" (${o.realSubnet}).` });
+        if (overlap(t, parseCidr(o.realSubnet))) return send(res, 400, { error: `Bentrok dengan LAN router "${o.name}" (${o.realSubnet}).` });
         if (overlap(t, parseCidr(o.virtualSubnet))) return send(res, 400, { error: `Bentrok dengan IP virtual router "${o.name}" (${o.virtualSubnet}).` });
       }
       const nt = tunnelCfg(t.text);
@@ -6601,9 +6816,25 @@ async function handleApi(req, res, url) {
         used.add(n);
         site.tunnelIp = intToIp(n);
       }
+      for (const site of d.sites) {
+        if (isWg(site)) {
+          site.wgIp = site.tunnelIp;
+          site.wgStale = true;
+        }
+        if (site.installedAt) site.netStale = true;
+      }
       logs.push(["Jaringan VPN diganti", `${oldT.net} → ${t.text}`]);
       d.settings.tunnelNet = t.text;
       tunnelChanged = true;
+    }
+    let virtRemoved = null;
+    if (body.virtual !== undefined) {
+      const r = await setVirtual(d, body.virtual || {});
+      if (r.error) return send(res, 400, { error: r.error });
+      if (r.changed) {
+        virtRemoved = r.removed;
+        logs.push(["Rentang IP virtual diganti", `${r.from} → ${r.to}${r.stale ? ` · ${r.stale} router perlu pasang ulang script` : ""}`]);
+      }
     }
     if (body.newPassword !== undefined) {
       if (!checkPassword(body.oldPassword || "", d.admin)) return send(res, 400, { error: "Password lama salah." });
@@ -6617,10 +6848,11 @@ async function handleApi(req, res, url) {
     for (const [a, x] of logs) logActivity(req, a, x);
     if (tunnelChanged) {
       syncXl2tpd(d);
-      await applyAll(d);
+      await applyAll(d, virtRemoved || []);
       await restartXl2tpd();
       return send(res, 200, { ok: true, tunnelChanged: true });
     }
+    if (virtRemoved) await applyAll(d, virtRemoved);
     return send(res, 200, { ok: true });
   }
 
@@ -6675,6 +6907,48 @@ if (process.argv[2] === "--set-password") {
     if (!d.v2) {
       for (const s of d.sites || []) if (s.installedAt === undefined) s.installedAt = s.createdAt || new Date().toISOString();
       d.v2 = true;
+      saveData(d);
+    }
+    // 0.2.0: rentang IP virtual dari pilihan, WireGuard memakai jaringan VPN yang sama dengan L2TP
+    if (!d.v3) {
+      d.settings = d.settings || {};
+      d.sites = d.sites || [];
+      if (!d.settings.virtual) {
+        // Rentang bawaan, atau pilihan pertama yang tidak bentrok dengan jaringan VPS / LAN router
+        const nets = await vpsNets();
+        for (const size of [32, 64, 128, 254]) {
+          const b = VIRTUAL_CHOICES.find((x) => !vCheck(d, x, size, nets).error);
+          if (b) {
+            d.settings.virtual = { base: b, size };
+            break;
+          }
+        }
+        const V = vcfg(d);
+        delete d.settings.virtual;
+        const map = vRemap(d, { range: V.range, size: V.size }) || vRemap(d, { range: vRange(V.base, 254), size: 254 });
+        if (map) {
+          if (!vRemap(d, { range: V.range, size: V.size })) d.settings.virtual = { base: V.base, size: 254 };
+          for (const s of d.sites) {
+            if (map[s.id] && map[s.id] !== s.virtualSubnet) {
+              s.virtualSubnet = map[s.id];
+              if (s.installedAt) s.netStale = true;
+            }
+          }
+        }
+        d.settings.virtual = d.settings.virtual || { base: V.base, size: V.size };
+      }
+      for (const s of d.sites) {
+        if (isWg(s) && s.wgIp && s.wgIp !== s.tunnelIp) {
+          s.wgIp = s.tunnelIp;
+          s.wgStale = true;
+        }
+        if (s.installedAt && !s.netStale) s.netStale = true; // script MikroTik berubah (nama interface, NETMAP)
+      }
+      if (d.settings.wg) {
+        delete d.settings.wg.subnet;
+        delete d.settings.wg.vpsIp;
+      }
+      d.v3 = true;
       saveData(d);
     }
     let keys = false;

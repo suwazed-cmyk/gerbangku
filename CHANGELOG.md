@@ -2,6 +2,12 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.2.0
+- Rentang IP virtual dipilih dari daftar (kelas A/B/C atau custom, 16 sampai 254 router), di wizard dan Pengaturan → Jaringan
+- Rentang yang bentrok dengan jaringan VPS, jaringan VPN, atau LAN router ditolak; script MikroTik juga memeriksa dan berhenti dengan pesan GAGAL
+- WireGuard dan L2TP memakai satu jaringan VPN, router bisa saling menjangkau lewat IP virtual
+- Script MikroTik baru (interface gbk-l2tp / gbk-wg): pasang ulang script di router yang sudah ada
+
 ## 0.1.0
 - Panel berganti nama menjadi Gerbangku, repo baru berlisensi MIT
 - WireGuard dan L2TP/IPsec dipasang sejak awal; jaringan VPN bawaan 172.21.21.0/24

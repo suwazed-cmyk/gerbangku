@@ -9,7 +9,8 @@ Aplikasi tambahan (GenieACS/ACSPro, billing, ZeroTier, dan lainnya) dipasang ter
 ## Fitur inti
 
 - **Dua jalur VPN bawaan:** WireGuard (RouterOS v7) dan L2TP/IPsec (RouterOS v6 dan v7). Script MikroTik dibuat panel, tinggal tempel.
-- **IP virtual (NETMAP):** subnet LAN di semua router boleh sama (mis. semuanya `192.168.1.0/24`); tiap router mendapat IP virtual berbeda dari VPS.
+- **IP virtual (NETMAP):** subnet LAN di semua router boleh sama (mis. semuanya `192.168.1.0/24`). Tiap router mendapat subnet IP virtual dari satu rentang yang dipilih di wizard (23 pilihan kelas A/B/C atau custom, 16 sampai 254 router). Panel menolak rentang yang bentrok dengan jaringan VPS, jaringan VPN, atau LAN router, dan script MikroTik memeriksa ulang di router sebelum mengubah apa pun.
+- **Router saling menjangkau:** WireGuard dan L2TP memakai satu jaringan VPN (bawaan `172.21.21.0/24`); perangkat di satu router bisa membuka IP virtual router lain lewat VPS.
 - **Remote dari mana saja:** port forwarding Winbox/WebFig/perangkat lewat IP publik atau domain VPS, dengan tes koneksi per router.
 - **Pemantauan:** status tersambung/terputus, riwayat uptime, kesehatan VPS, notifikasi Telegram.
 - **Panel web:** domain + HTTPS (Cloudflare), log aktivitas, logout otomatis, blokir salah password, pembaruan dari GitHub dengan catatan perubahan.
@@ -68,7 +69,7 @@ Dipasang dan dilepas dari menu **Aplikasi** di panel. Setiap aplikasi punya repo
 |---|---|
 | ZeroTier | Jalur VPN tambahan untuk RouterOS v7 ARM/ARM64, controller di VPS. Controller ZeroTier gratis untuk non-komersial; pemakaian usaha perlu lisensi dari ZeroTier, Inc. |
 | Bilingku | Billing PPPoE & hotspot MikroTik ([repo](https://github.com/suwazed-cmyk/bilingku), GPL-2.0) |
-| ACSPro / GenieACS | Menyusul di versi 0.2.0 ([acspro](https://github.com/suwazed-cmyk/acspro), [acs-tr069](https://github.com/suwazed-cmyk/acs-tr069)) |
+| ACSPro / GenieACS | Menyusul di versi 0.3.0 ([acspro](https://github.com/suwazed-cmyk/acspro), [acs-tr069](https://github.com/suwazed-cmyk/acs-tr069)) |
 
 ## Perintah di VPS
 
@@ -100,9 +101,9 @@ cd /root/gerbangku && git pull && bash install-panel.sh
 | Versi | Isi |
 |---|---|
 | 0.1.0 | Fondasi: nama Gerbangku, WireGuard + L2TP bawaan, GenieACS keluar dari inti, ZeroTier jadi aplikasi, pilihan bahasa |
-| 0.2.0 | Aplikasi ACSPro dan GenieACS (pilih salah satu), port otomatis, hapus total + cadangan, penerjemah NETMAP untuk Summon |
-| 0.3.0 | Script MikroTik baru (satu rentang IP virtual, router saling menjangkau), akun admin WireGuard dengan QR, cara pasang satu baris |
-| 0.4.0 | Grafik ping/latensi, backup konfigurasi MikroTik (opsional), backup/restore data panel |
+| 0.2.0 | Rentang IP virtual dari daftar pilihan, cek bentrok di VPS dan di MikroTik, satu jaringan VPN untuk WireGuard + L2TP, script MikroTik baru |
+| 0.3.0 | Aplikasi ACSPro dan GenieACS (pilih salah satu), port otomatis, hapus total + cadangan, penerjemah NETMAP untuk Summon |
+| 0.4.0 | Akun admin WireGuard dengan QR, cara pasang satu baris, grafik ping/latensi, backup konfigurasi MikroTik (opsional), backup/restore data panel |
 | 0.5.0 | Jalur SSTP, IKEv2, dan OpenVPN (saklar), panduan per perangkat |
 | 1.0.0 | Terjemahan English lengkap, stabil |
 
