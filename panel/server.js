@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.4";
+const VERSION = "0.4.5";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -834,26 +834,23 @@ function allocTunnelIp(d, exceptId) {
 // ---------- Script MikroTik ----------
 // Semua isi script berada di satu blok { }: bila pemeriksaan bentrok gagal, tidak ada yang diubah,
 // baik script di-paste di terminal maupun dijalankan lewat /import.
-// Semua yang dibuat script memakai komentar tetap "gerbangku", jadi hapusnya cukup satu baris per menu.
-const MT_TAG = "gerbangku";
+// Semua yang dibuat script untuk satu router memakai satu komentar: gerbangku-<id router>,
+// misalnya gerbangku-nangahale (dari user VPN, tetap walau router di-rename). Hapusnya persis komentar itu.
 const MT_IFACES = [L2TP_IFACE_MT, WG_IFACE_MT, ZT_IFACE_MT].concat(OLD_IFACES_MT);
 const mtq = (x) => String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$");
-// Perintah yang mungkin tidak ada di router ini (wireguard di v6, zerotier tanpa paket): dijalankan lewat :parse
+// Perintah yang mungkin tidak ada di router ini (wireguard di v6): dijalankan lewat :parse
 const mtSafe = (cmd) => `:do { :local f [:parse "${mtq(cmd)}"]; $f } on-error={}`;
-// Hapus pengaturan panel sebelumnya (komentar "gerbangku"). keep = jalur yang dipasang script ini
-// Komentar per jenis: gerbangku-vpn, gerbangku-route, gerbangku-netmap, gerbangku-input.
-// Hapusnya tetap satu baris per menu dengan pencarian awalan "gerbangku".
-const MT_FIND = `[find comment~"^${MT_TAG}"]`;
-function mtCleanup(keep) {
-  const wg = `/interface wireguard peers remove ${MT_FIND}; /interface wireguard remove ${MT_FIND}`;
-  const zt = `/zerotier interface remove ${MT_FIND}`;
+function mtTag(site) {
+  return "gerbangku-" + String(site.username || site.id || "router").replace(/^(gbk|acs)-/, "");
+}
+// Hapus pengaturan router ini sebelumnya ($c = komentar router ini). Peer WireGuard ada di menu sendiri.
+function mtCleanup(tag, wg) {
   return [
-    `/interface l2tp-client remove ${MT_FIND}`,
-    keep === "wg" ? wg : mtSafe(wg),
-    keep === "zt" ? zt : mtSafe(zt),
-    `/ip route remove ${MT_FIND}`,
-    `/ip firewall nat remove ${MT_FIND}`,
-    `/ip firewall filter remove ${MT_FIND}`,
+    wg ? `/interface wireguard peers remove [find comment=$c]` : mtSafe(`/interface wireguard peers remove [find comment="${tag}"]`),
+    `/interface remove [find comment=$c]`,
+    `/ip route remove [find comment=$c]`,
+    `/ip firewall nat remove [find comment=$c]`,
+    `/ip firewall filter remove [find comment=$c]`,
   ];
 }
 // Pemeriksaan di router: rentang IP virtual dan jaringan VPN tidak boleh dipakai alamat, pool, atau route router ini
@@ -865,7 +862,7 @@ function mtCheckLines(st) {
     `:local span do={ :local s [:tostr $1]; :local p [:find $s "/"]; :local q [:find $s "-"]; :if ([:typeof $p] = "num") do={ :local n ([:toip [:pick $s 0 $p]] - 0.0.0.0); :local l [:tonum [:pick $s ($p + 1) [:len $s]]]; :local z 1; :if ($l < 32) do={ :for k from=1 to=(32 - $l) do={ :set z ($z * 2) } }; :set n ($n - ($n % $z)); :return {$n; ($n + $z - 1)} }; :if ([:typeof $q] = "num") do={ :return {([:toip [:pick $s 0 $q]] - 0.0.0.0); ([:toip [:pick $s ($q + 1) [:len $s]]] - 0.0.0.0)} }; :local n ([:toip $s] - 0.0.0.0); :return {$n; $n} }`,
     `:foreach i in=[/ip address find] do={ :local ifc [/ip address get $i interface]; :local a [/ip address get $i address]; :local x [$span $a]; :if ([:pick $ifc 0 4] != "gbk-" && ${hit}) do={ :set err ("alamat " . $a . " di " . $ifc) } }`,
     `:foreach i in=[/ip pool find] do={ :foreach r in=[:toarray [/ip pool get $i ranges]] do={ :local x [$span $r]; :if (${hit}) do={ :set err ("pool " . [/ip pool get $i name]) } } }`,
-    `:foreach i in=[/ip route find] do={ :local d [:tostr [/ip route get $i dst-address]]; :local g [:tostr [/ip route get $i gateway]]; :if ([:pick [:tostr [/ip route get $i comment]] 0 9] != "gerbangku" && [:typeof [:find $g "gbk-"]] = "nil" && $d != "0.0.0.0/0") do={ :local x [$span $d]; :if (${hit}) do={ :set err ("route " . $d) } } }`,
+    `:foreach i in=[/ip route find] do={ :local d [:tostr [/ip route get $i dst-address]]; :local g [:tostr [/ip route get $i gateway]]; :if ([/ip route get $i comment] != $c && [:typeof [:find $g "gbk-"]] = "nil" && $d != "0.0.0.0/0") do={ :local x [$span $d]; :if (${hit}) do={ :set err ("route " . $d) } } }`,
   ];
 }
 // Isi script: header, pemeriksaan, lalu pengaturan hanya bila tidak bentrok
@@ -876,18 +873,20 @@ function mtWrap(s, st, label, body, iface, gw) {
     `# ${st.brand} (${label}) - ${s.name}: ${nm ? `LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}` : "tanpa NETMAP"}`,
     `# Paste di Winbox > New Terminal. Aman dijalankan ulang; berhenti dengan GAGAL bila ${V.text} atau ${V.vpn.text} sudah dipakai router ini.`,
     `{`,
+    `:local c "${mtTag(s)}"`,
     ...mtCheckLines(st),
     `:if ($err != "") do={ :put ("GAGAL: ${V.text} / ${V.vpn.text} bentrok dengan " . $err); :log error ("${st.brand} GAGAL: bentrok dengan " . $err) } else={`,
+    ...mtCleanup(mtTag(s), isWg(s)),
     ...body,
-    `/ip route add dst-address=${V.blockText} gateway=${gw || iface} comment=${MT_TAG}-route`,
+    `/ip route add dst-address=${V.blockText} gateway=${gw || iface} comment=$c`,
     ...(nm
       ? [
-          `/ip firewall nat add chain=srcnat src-address=${s.realSubnet} out-interface=${iface} action=netmap to-addresses=${s.virtualSubnet} comment=${MT_TAG}-netmap`,
-          `/ip firewall nat add chain=dstnat dst-address=${s.virtualSubnet} action=netmap to-addresses=${s.realSubnet} comment=${MT_TAG}-netmap`,
+          `/ip firewall nat add chain=srcnat src-address=${s.realSubnet} out-interface=${iface} action=netmap to-addresses=${s.virtualSubnet} comment=$c`,
+          `/ip firewall nat add chain=dstnat dst-address=${s.virtualSubnet} action=netmap to-addresses=${s.realSubnet} comment=$c`,
         ]
       : []),
-    `/ip firewall filter add chain=input in-interface=${iface} action=accept comment=${MT_TAG}-input`,
-    `:do { /ip firewall nat move ${MT_FIND} destination=0; /ip firewall filter move ${MT_FIND} destination=0 } on-error={}`,
+    `/ip firewall filter add chain=input in-interface=${iface} action=accept comment=$c`,
+    `:do { /ip firewall nat move [find comment=$c] destination=0; /ip firewall filter move [find comment=$c] destination=0 } on-error={}`,
     ...(s.joinKey && st.panelUrl && isZt(s)
       ? [`:do { :delay 3s; :local nid [:pick [/zerotier get [find name="zt1"] identity] 0 10]; /tool fetch url=("${st.panelUrl}/api/zt/join\\?k=${s.joinKey}&n=" . $nid) check-certificate=no keep-result=no } on-error={ :put "Node ID belum terlapor, pilih router di panel." }`]
       : []),
@@ -912,19 +911,17 @@ function panelPublicUrl(st, d) {
 function mikrotikScriptZt(s, st) {
   const z = st.zt || {};
   return mtWrap(s, st, "ZeroTier", [
-    ...mtCleanup("zt"),
     `/zerotier enable zt1`,
-    `/zerotier interface add name=${ZT_IFACE_MT} network=${z.nwid || "NETWORK_ID"} instance=zt1 allow-managed=yes disabled=no comment=${MT_TAG}-vpn`,
+    `/zerotier interface add name=${ZT_IFACE_MT} network=${z.nwid || "NETWORK_ID"} instance=zt1 allow-managed=yes disabled=no comment=$c`,
   ], ZT_IFACE_MT, z.vpsIp || "IP_ZEROTIER_VPS");
 }
 function mikrotikScriptWg(s, st) {
   const w = st.wg || {};
   const ep = st.publicIp || "IP_PUBLIK_VPS";
   return mtWrap(s, st, "WireGuard", [
-    ...mtCleanup("wg"),
-    `/interface wireguard add name=${WG_IFACE_MT} private-key="${s.wgPriv || "KUNCI_ROUTER"}" mtu=1420 comment=${MT_TAG}-vpn`,
-    `/interface wireguard peers add interface=${WG_IFACE_MT} public-key="${w.pub || "KUNCI_VPS"}" endpoint-address=${ep} endpoint-port=${w.port || 51820} allowed-address=${st.virt.blockText} persistent-keepalive=25s comment=${MT_TAG}-vpn`,
-    `/ip address add address=${s.wgIp || s.tunnelIp}/${st.tun.cidr.prefix} interface=${WG_IFACE_MT} comment=${MT_TAG}-vpn`,
+    `/interface wireguard add name=${WG_IFACE_MT} private-key="${s.wgPriv || "KUNCI_ROUTER"}" mtu=1420 comment=$c`,
+    `/interface wireguard peers add interface=${WG_IFACE_MT} public-key="${w.pub || "KUNCI_VPS"}" endpoint-address=${ep} endpoint-port=${w.port || 51820} allowed-address=${st.virt.blockText} persistent-keepalive=25s comment=$c`,
+    `/ip address add address=${s.wgIp || s.tunnelIp}/${st.tun.cidr.prefix} interface=${WG_IFACE_MT} comment=$c`,
   ], WG_IFACE_MT);
 }
 function mikrotikScript(s, st) {
@@ -932,23 +929,22 @@ function mikrotikScript(s, st) {
   if (isWg(s)) return mikrotikScriptWg(s, st);
   const ipsec = st.useIpsec ? ` use-ipsec=yes ipsec-secret="${st.psk || "PSK_VPS"}"` : "";
   return mtWrap(s, st, st.useIpsec ? "L2TP/IPsec" : "L2TP", [
-    ...mtCleanup("l2tp"),
-    `/interface l2tp-client add name=${L2TP_IFACE_MT} connect-to=${st.publicIp || "IP_PUBLIK_VPS"} user="${s.username}" password="${s.password}"${ipsec} add-default-route=no disabled=no comment=${MT_TAG}-vpn`,
+    `/interface l2tp-client add name=${L2TP_IFACE_MT} connect-to=${st.publicIp || "IP_PUBLIK_VPS"} user="${s.username}" password="${s.password}"${ipsec} add-default-route=no disabled=no comment=$c`,
   ], L2TP_IFACE_MT);
 }
-// Script hapus: komentar "gerbangku" + sisa versi lama (nama interface lama, komentar nama panel)
-function mikrotikRemoveScript(st) {
-  const names = st.brands || [st.brand];
-  const legacy = [];
-  for (const n of OLD_IFACES_MT) legacy.push(n.startsWith("l2tp") ? `/interface l2tp-client remove [find name="${n}"]` : n.startsWith("wg") ? mtSafe(`/interface wireguard peers remove [find interface="${n}"]; /interface wireguard remove [find name="${n}"]`) : mtSafe(`/zerotier interface remove [find name="${n}"]`));
-  for (const n of names) legacy.push(`:foreach m in={"/ip route";"/ip firewall nat";"/ip firewall filter";"/interface list member"} do={ :do { :local f [:parse ($m . " remove [find comment~\\"^${n}( - |\\$)\\"]")]; $f } on-error={} }`);
+// Script hapus router ini: komentar gerbangku-<id> + sisa versi lama (nama interface dan komentar lama)
+function mikrotikRemoveScript(st, site) {
+  const tag = mtTag(site);
+  const old = ["gerbangku", "gerbangku-vpn", "gerbangku-route", "gerbangku-netmap", "gerbangku-input"].concat(st.brands || [st.brand]);
   return [
-    `# Hapus semua pengaturan ${st.brand} dari MikroTik`,
+    `# Hapus pengaturan ${st.brand} untuk ${site.name} dari MikroTik`,
     `{`,
-    ...mtCleanup(""),
+    `:local c "${tag}"`,
+    ...mtCleanup(tag, false),
     `# Sisa versi lama`,
-    ...legacy,
-    `:put "Pengaturan ${st.brand} sudah dihapus."`,
+    `:foreach n in={"l2tp-acs";"wg-acs";"zt-acs"} do={ :do { /interface remove [find name=$n] } on-error={} }`,
+    `:foreach o in={${old.map((x) => `"${x}"`).join(";")}} do={ :do { /interface remove [find comment=$o]; /ip route remove [find comment=$o]; /ip firewall nat remove [find comment=$o]; /ip firewall filter remove [find comment=$o]; /ip firewall nat remove [find comment~("^" . $o . " - ")]; /ip firewall filter remove [find comment~("^" . $o . " - ")] } on-error={} }`,
+    `:put "Pengaturan ${st.brand} untuk ${site.name} sudah dihapus."`,
     `}`,
   ].join("\n");
 }
@@ -1001,7 +997,8 @@ function siteView(s, st, links, h, now) {
       remote: `${st.publicIp || "IP_VPS"}:${f.publicPort}`,
     })),
     script: mikrotikScript(s, st),
-    removeScript: mikrotikRemoveScript(st),
+    removeScript: mikrotikRemoveScript(st, s),
+    mtTag: mtTag(s),
   };
 }
 

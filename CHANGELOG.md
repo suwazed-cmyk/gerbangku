@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.5
+- Setiap router memakai satu komentar sendiri di MikroTik: gerbangku-<nama router>, misalnya gerbangku-nangahale
+- Hapus persis komentar router itu: /interface, route, NAT, dan firewall masing-masing satu baris, tanpa memilih jenis VPN
+- Ganti jalur VPN cukup satu script; jalur lama ikut terhapus
+
 ## 0.4.4
 - Komentar aturan MikroTik per jenis: gerbangku-vpn, gerbangku-route, gerbangku-netmap, gerbangku-input
 - Hapus tetap satu baris per menu dengan pencarian komentar berawalan "gerbangku"

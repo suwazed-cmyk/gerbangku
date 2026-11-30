@@ -2190,14 +2190,6 @@ const TR_DESC = {
   wg: ["WireGuard", "RouterOS v7, semua jenis router. Ringan dan cepat (UDP).", "bolt"],
   zt: ["ZeroTier", "RouterOS v7 ARM/ARM64 dengan paket zerotier.", "hub"],
 };
-// Baris MikroTik untuk menghapus jalur lama saja (route, NAT, dan firewall diganti oleh script jalur baru)
-function trRemoveScript(tr) {
-  const safe = (c) => `:do { :local f [:parse "${c.replace(/"/g, '\\"')}"]; $f } on-error={}`;
-  const F = '[find comment~"^gerbangku"]';
-  if (tr === "zt") return `# Hapus jalur ZeroTier lama\n${safe(`/zerotier interface remove ${F}`)}\n${safe('/zerotier interface remove [find name="zt-acs"]')}`;
-  if (tr === "wg") return `# Hapus jalur WireGuard lama\n${safe(`/interface wireguard peers remove ${F}; /interface wireguard remove ${F}`)}\n${safe('/interface wireguard peers remove [find interface="wg-acs"]; /interface wireguard remove [find name="wg-acs"]')}`;
-  return `# Hapus jalur L2TP lama\n/interface l2tp-client remove ${F}\n/interface l2tp-client remove [find name="l2tp-acs"]`;
-}
 function openTransport(id) {
   const x = site(id); if (!x) return;
   const cur = x.transport || "l2tp";
@@ -2208,7 +2200,7 @@ function openTransport(id) {
     <p class="muted" style="margin-top:0">Jalur sekarang: <b style="color:var(--text)">${esc(TR_DESC[cur][0])}</b>. Pilih jalur baru:</p>
     <div class="tr-opts">${opts.map((k, i) => `<label class="tr-opt${avail[k] ? "" : " dis"}"><input type="radio" name="trNew" value="${k}" ${avail[k] && !opts.slice(0, i).some((o) => avail[o]) ? "checked" : ""} ${avail[k] ? "" : "disabled"}>
       <span class="tr-ic">${ic(TR_DESC[k][2])}</span><span class="tr-tx"><b>${TR_DESC[k][0]}</b><small>${avail[k] ? TR_DESC[k][1] : esc(why[k])}</small></span></label>`).join("")}</div>
-    <div class="note info" style="margin-top:14px">${ic("info")}<div><b>Yang terjadi</b>Akses jalur lama di VPS langsung dicabut. IP virtual, port forwarding, dan URL ACS tetap sama. Setelah ini panel menampilkan script untuk <strong>menghapus jalur lama</strong> di MikroTik dan script <strong>jalur baru</strong>.</div></div>
+    <div class="note info" style="margin-top:14px">${ic("info")}<div><b>Yang terjadi</b>Akses jalur lama di VPS langsung dicabut. IP virtual, port forwarding, dan URL ACS tetap sama. Setelah ini panel menampilkan script <strong>jalur baru</strong>, yang sekaligus menghapus jalur lama di MikroTik.</div></div>
     <div class="err" id="trErr"></div>`,
     `<button class="btn" data-act="closemodal">Batal</button><button class="btn pri" id="trOk" ${opts.some((k) => avail[k]) ? "" : "disabled"}>Ubah jalur</button>`, { size: "md" });
   $("#trOk").onclick = async () => {
@@ -2223,15 +2215,9 @@ function openTransport(id) {
   };
 }
 function trDoneDialog(x, from, to) {
-  const rm = trRemoveScript(from);
   modal(`Jalur diubah ke ${esc(TR_DESC[to][0])}`, `
-    <p style="margin-top:0">Pasang di MikroTik <b>${esc(x.name)}</b> lewat Winbox → New Terminal, berurutan:</p>
-    <ol class="tr-steps">
-      <li><b>Pasang jalur baru ${esc(TR_DESC[to][0])}</b>
-        <div class="codebox"><pre class="code" style="max-height:170px;padding-top:46px">${esc(x.script)}</pre><button class="btn sm" data-copy="${esc(x.script)}" data-msg="Script jalur baru tersalin">${ic("copy")}Salin</button></div></li>
-      <li><b>Hapus jalur lama ${esc(TR_DESC[from][0])}</b>
-        <div class="codebox"><pre class="code" style="padding-top:46px">${esc(rm)}</pre><button class="btn sm" data-copy="${esc(rm)}" data-msg="Script hapus jalur lama tersalin">${ic("copy")}Salin</button></div></li>
-    </ol>
+    <p style="margin-top:0">Pasang script ini di MikroTik <b>${esc(x.name)}</b> lewat Winbox → New Terminal. Jalur lama ${esc(TR_DESC[from][0])} otomatis dihapus oleh script yang sama (komentar <code>${esc(x.mtTag || "")}</code>).</p>
+    <div class="codebox"><pre class="code" style="max-height:220px;padding-top:46px">${esc(x.script)}</pre><button class="btn sm" data-copy="${esc(x.script)}" data-msg="Script jalur baru tersalin">${ic("copy")}Salin</button></div>
     <div class="note warn">${ic("alert")}<div><b>Jangan lewat remote panel</b>Bila Winbox tersambung lewat port forwarding panel (jalur lama), koneksi akan terputus saat jalur diganti. Pakai Winbox lokal atau IP publik MikroTik.</div></div>
     ${to === "zt" ? `<p class="help">ZeroTier: setelah script dipasang, router melapor Node ID ke panel dan dipilih otomatis.</p>` : ""}`,
     `<button class="btn" id="trScript">${ic("code")}Buka tab Script</button><button class="btn pri" data-act="closemodal">Selesai</button>`, { size: "lg" });
@@ -2967,8 +2953,8 @@ function viewGuide(v) {
   crumb([["Panduan"]]);
   const s = STATE.settings;
   const names = [BRAND].concat(s.brandHistory || []);
-  const rm = [trRemoveScript("l2tp"), trRemoveScript("wg"), trRemoveScript("zt")].join("\n").split("\n").filter((l) => !l.startsWith("#"))
-    .concat(["/ip route", "/ip firewall nat", "/ip firewall filter"].map((m) => `${m} remove [find comment~"^gerbangku"]`), names.map((n) => `:foreach m in={"/ip route";"/ip firewall nat";"/ip firewall filter";"/interface list member"} do={ :do { :local f [:parse ($m . " remove [find comment~\\"^${n}( - |\\$)\\"]")]; $f } on-error={} }`), [`:put "Pengaturan ${BRAND} sudah dihapus."`]).join("\n");
+  const ex = STATE.sites[0] && STATE.sites[0].mtTag ? STATE.sites[0].mtTag : "gerbangku-nama-router";
+  const rm = ["{", `:local c "${ex}"`, ":do { /interface wireguard peers remove [find comment=$c] } on-error={}", "/interface remove [find comment=$c]", "/ip route remove [find comment=$c]", "/ip firewall nat remove [find comment=$c]", "/ip firewall filter remove [find comment=$c]", "}"].join("\n");
   v.innerHTML = `
     <div class="ph"><div><h1>Panduan</h1><p>Cara kerja dan langkah pemakaian, dengan bahasa sederhana.</p></div></div>
     <div class="card guide"><div class="ch"><h2>Cara kerja</h2></div><div class="cb">
@@ -3002,7 +2988,7 @@ ${wgOn() ? `    <div class="card"><div class="ch"><h2>Router lewat WireGuard</h2
       <li><b>Hubungkan Winbox</b>Isi Connect To dengan alamat yang diberikan, misalnya <code>${esc(s.publicIp || "IP_VPS")}:20001</code>.</li>
     </ol><p class="help">Jika di MikroTik IP → Services kolom Available From diisi, tambahkan <code>${esc(s.tunnelLocal || "")}</code>.</p></div></div>
     <div class="card"><div class="ch"><h2>Membersihkan pengaturan</h2></div><div class="cb">
-      <p style="margin-bottom:10px"><b>Di MikroTik</b> — hanya pengaturan bertanda "${esc(BRAND)}" yang dihapus:</p>
+      <p style="margin-bottom:10px"><b>Di MikroTik</b> — setiap router punya komentar sendiri (<code>gerbangku-</code> + nama router), jadi hanya pengaturan router itu yang dihapus. Script lengkapnya ada di tab Script MikroTik → Hapus. Contoh untuk <code>${esc(ex)}</code>:</p>
       <div class="codebox"><pre class="code">${esc(rm)}</pre><button class="btn sm" data-copy="${esc(rm)}" data-msg="Script hapus tersalin">${ic("copy")}Salin</button></div>
       <p style="margin-top:14px"><b>Di VPS</b> — jalankan <code>bash bersihkan.sh</code> dari folder <code>gerbangku</code> untuk menghapus port forwarding, atau panel beserta akun VPN.</p>
     </div></div>

@@ -122,29 +122,28 @@ hapus_layanan_panel() {
 }
 
 cetak_script_mikrotik() {
-  # Nama panel (sekarang + sebelumnya) dari backup data panel, untuk komentar aturan di MikroTik
-  local src names
+  # Setiap router punya komentar sendiri: gerbangku-<id> (dari user VPN). Dibaca dari data panel atau backup-nya.
+  local src
   src="$(ls -1t /root/backup-gerbangku-*.json 2>/dev/null | head -1)"
   [ -f "$DATA" ] && src="$DATA"
-  names="$(node -e 'try{const s=require(process.argv[1]).settings||{};const l=[s.panelName||"Gerbangku"].concat(s.brandHistory||[],["Gerbangku"]);console.log(l.filter((n,i)=>n&&l.indexOf(n)===i).join("\n"))}catch(e){console.log("Gerbangku")}' "$src" 2>/dev/null)"
-  [ -n "$names" ] || names="Gerbangku"
   echo
   echo -e "${GREEN}== Bersihkan juga setiap MikroTik ==${NC}"
-  echo "Salin baris berikut ke Winbox > New Terminal di setiap MikroTik router:"
-  echo
-  echo '/interface l2tp-client remove [find comment~"^gerbangku"]'
-  echo ':do { :local f [:parse "/interface wireguard peers remove [find comment~\"^gerbangku\"]; /interface wireguard remove [find comment~\"^gerbangku\"]"]; $f } on-error={}'
-  echo ':do { :local f [:parse "/zerotier interface remove [find comment~\"^gerbangku\"]"]; $f } on-error={}'
-  echo '/ip route remove [find comment~"^gerbangku"]'
-  echo '/ip firewall nat remove [find comment~"^gerbangku"]'
-  echo '/ip firewall filter remove [find comment~"^gerbangku"]'
-  echo '# Sisa versi lama'
-  echo '/interface l2tp-client remove [find name="l2tp-acs"]'
-  while read -r n; do
-    [ -n "$n" ] || continue
-    echo ":foreach m in={\"/ip route\";\"/ip firewall nat\";\"/ip firewall filter\";\"/interface list member\"} do={ :do { :local f [:parse (\$m . \" remove [find comment~\\\"^$n( - |\\\$)\\\"]\")]; \$f } on-error={} }"
-  done <<< "$names"
-  echo ':put "Pengaturan panel sudah dihapus dari MikroTik."'
+  echo "Salin blok untuk router masing-masing ke Winbox > New Terminal:"
+  node -e '
+    let d = {};
+    try { d = require(process.argv[1]); } catch (e) {}
+    const sites = d.sites || [];
+    if (!sites.length) console.log("\n(Tidak ada router di data panel. Pakai komentar gerbangku-<nama router> sesuai yang terlihat di Winbox.)");
+    for (const x of sites) {
+      const tag = "gerbangku-" + String(x.username || x.id).replace(/^(gbk|acs)-/, "");
+      console.log("\n# " + x.name);
+      console.log("{");
+      console.log(":local c \"" + tag + "\"");
+      console.log(":do { :local f [:parse \"/interface wireguard peers remove [find comment=\\\"" + tag + "\\\"]\"]; $f } on-error={}");
+      for (const m of ["/interface", "/ip route", "/ip firewall nat", "/ip firewall filter"]) console.log(m + " remove [find comment=$c]");
+      console.log("}");
+    }
+  ' "$src" 2>/dev/null
   echo
 }
 
