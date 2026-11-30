@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.4
+- Komentar aturan MikroTik per jenis: gerbangku-vpn, gerbangku-route, gerbangku-netmap, gerbangku-input
+- Hapus tetap satu baris per menu dengan pencarian komentar berawalan "gerbangku"
+
 ## 0.4.3
 - Script MikroTik dipersingkat (sekitar 20 baris), semua aturan memakai komentar tetap "gerbangku"
 - Hapus pengaturan cukup satu baris per menu, tidak bergantung nama panel atau jalur VPN
