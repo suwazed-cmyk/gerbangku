@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.3
+- Script MikroTik dipersingkat (sekitar 20 baris), semua aturan memakai komentar tetap "gerbangku"
+- Hapus pengaturan cukup satu baris per menu, tidak bergantung nama panel atau jalur VPN
+- Script hapus tetap membersihkan sisa versi lama (nama interface dan komentar lama)
+
 ## 0.4.2
 - Script MikroTik selalu menambah satu aturan firewall: izinkan input dari interface VPN, di urutan paling atas
 - Tidak perlu deteksi firewall lagi; router dengan firewall apa pun tetap bisa diremote lewat VPN

@@ -132,18 +132,17 @@ cetak_script_mikrotik() {
   echo -e "${GREEN}== Bersihkan juga setiap MikroTik ==${NC}"
   echo "Salin baris berikut ke Winbox > New Terminal di setiap MikroTik router:"
   echo
-  local i
-  for i in gbk-l2tp l2tp-acs; do echo "/interface l2tp-client remove [find where name=\"$i\"]"; done
-  for i in gbk-wg wg-acs; do echo ":do { :local f [:parse \"/ip address remove [find where interface=\\\"$i\\\"]; /interface wireguard peers remove [find where interface=\\\"$i\\\"]; /interface wireguard remove [find where name=\\\"$i\\\"]\"]; \$f } on-error={}"; done
-  for i in gbk-zt zt-acs; do echo ":do { :local f [:parse \"/zerotier interface remove [find where name=\\\"$i\\\"]\"]; \$f } on-error={}"; done
+  echo '/interface l2tp-client remove [find comment="gerbangku"]'
+  echo ':do { :local f [:parse "/interface wireguard peers remove [find comment=\"gerbangku\"]; /interface wireguard remove [find comment=\"gerbangku\"]"]; $f } on-error={}'
+  echo ':do { :local f [:parse "/zerotier interface remove [find comment=\"gerbangku\"]"]; $f } on-error={}'
+  echo '/ip route remove [find comment="gerbangku"]'
+  echo '/ip firewall nat remove [find comment="gerbangku"]'
+  echo '/ip firewall filter remove [find comment="gerbangku"]'
+  echo '# Sisa versi lama'
+  echo '/interface l2tp-client remove [find name="l2tp-acs"]'
   while read -r n; do
     [ -n "$n" ] || continue
-    echo "/ip route remove [find where comment=\"$n\"]"
-    echo "/ip firewall nat remove [find where comment=\"$n\"]"
-    echo "/ip firewall nat remove [find where comment~\"^$n - \"]"
-    echo "/ip firewall filter remove [find where comment=\"$n\"]"
-    echo "/ip firewall filter remove [find where comment~\"^$n - \"]"
-    echo "/interface list member remove [find where comment=\"$n\"]"
+    echo ":foreach m in={\"/ip route\";\"/ip firewall nat\";\"/ip firewall filter\";\"/interface list member\"} do={ :do { :local f [:parse (\$m . \" remove [find comment~\\\"^$n( - |\\\$)\\\"]\")]; \$f } on-error={} }"
   done <<< "$names"
   echo ':put "Pengaturan panel sudah dihapus dari MikroTik."'
   echo

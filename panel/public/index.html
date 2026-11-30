@@ -2193,9 +2193,9 @@ const TR_DESC = {
 // Baris MikroTik untuk menghapus jalur lama saja (route, NAT, dan firewall diganti oleh script jalur baru)
 function trRemoveScript(tr) {
   const safe = (c) => `:do { :local f [:parse "${c.replace(/"/g, '\\"')}"]; $f } on-error={}`;
-  if (tr === "zt") return `# Hapus jalur ZeroTier lama\n${["gbk-zt", "zt-acs"].map((n) => safe(`/zerotier interface remove [find where name="${n}"]`)).join("\n")}\n:put "Jalur ZeroTier lama dihapus."`;
-  if (tr === "wg") return `# Hapus jalur WireGuard lama\n${["gbk-wg", "wg-acs"].map((n) => safe(`/ip address remove [find where interface="${n}"]; /interface wireguard peers remove [find where interface="${n}"]; /interface wireguard remove [find where name="${n}"]`)).join("\n")}\n:put "Jalur WireGuard lama dihapus."`;
-  return `# Hapus jalur L2TP lama\n/interface l2tp-client remove [find where name="gbk-l2tp"]\n/interface l2tp-client remove [find where name="l2tp-acs"]\n:put "Jalur L2TP lama dihapus."`;
+  if (tr === "zt") return `# Hapus jalur ZeroTier lama\n${safe('/zerotier interface remove [find comment="gerbangku"]')}\n${safe('/zerotier interface remove [find name="zt-acs"]')}`;
+  if (tr === "wg") return `# Hapus jalur WireGuard lama\n${safe('/interface wireguard peers remove [find comment="gerbangku"]; /interface wireguard remove [find comment="gerbangku"]')}\n${safe('/interface wireguard peers remove [find interface="wg-acs"]; /interface wireguard remove [find name="wg-acs"]')}`;
+  return `# Hapus jalur L2TP lama\n/interface l2tp-client remove [find comment="gerbangku"]\n/interface l2tp-client remove [find name="l2tp-acs"]`;
 }
 function openTransport(id) {
   const x = site(id); if (!x) return;
@@ -2966,8 +2966,8 @@ function viewGuide(v) {
   crumb([["Panduan"]]);
   const s = STATE.settings;
   const names = [BRAND].concat(s.brandHistory || []);
-  const rm = [trRemoveScript("l2tp"), trRemoveScript("wg"), trRemoveScript("zt")].join("\n").split("\n").filter((l) => !l.startsWith(":put") && !l.startsWith("#"))
-    .concat(names.map((n) => `/ip route remove [find where comment="${n}"]`), names.map((n) => `/ip firewall nat remove [find where comment="${n}"]`), names.map((n) => `/ip firewall nat remove [find where comment~"^${n} - "]`), names.map((n) => `/ip firewall filter remove [find where comment="${n}"]`), names.map((n) => `/ip firewall filter remove [find where comment~"^${n} - "]`), names.map((n) => `/interface list member remove [find where comment="${n}"]`), [`:put "Pengaturan ${BRAND} sudah dihapus."`]).join("\n");
+  const rm = [trRemoveScript("l2tp"), trRemoveScript("wg"), trRemoveScript("zt")].join("\n").split("\n").filter((l) => !l.startsWith("#"))
+    .concat(["/ip route", "/ip firewall nat", "/ip firewall filter"].map((m) => `${m} remove [find comment="gerbangku"]`), names.map((n) => `:foreach m in={"/ip route";"/ip firewall nat";"/ip firewall filter";"/interface list member"} do={ :do { :local f [:parse ($m . " remove [find comment~\\"^${n}( - |\\$)\\"]")]; $f } on-error={} }`), [`:put "Pengaturan ${BRAND} sudah dihapus."`]).join("\n");
   v.innerHTML = `
     <div class="ph"><div><h1>Panduan</h1><p>Cara kerja dan langkah pemakaian, dengan bahasa sederhana.</p></div></div>
     <div class="card guide"><div class="ch"><h2>Cara kerja</h2></div><div class="cb">
