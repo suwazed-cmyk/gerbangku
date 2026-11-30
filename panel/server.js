@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -951,10 +951,10 @@ function mtCommon(s, st, iface, label) {
     ...cleanupLines(st, "nat"),
     ...cleanupLines(st, "filter"),
     ...(nm ? mtNetmap(s, c, iface) : []),
-    `# Firewall bawaan MikroTik (drop input dari selain list LAN): izinkan akses ke router dari VPN.`,
-    `# Router tanpa aturan itu tidak diubah.`,
+    `# Izinkan akses ke router dari VPN (Winbox, ping, API), di atas aturan firewall lain`,
     ...cleanupLines(st, "list"),
-    `:if ([:len [/ip firewall filter find where chain=input action=drop in-interface-list="!LAN" disabled=no]] > 0) do={ /ip firewall filter add chain=input in-interface=${iface} action=accept comment="${c}"; :do { /ip firewall filter move [find where comment="${c}" && chain="input"] destination=0 } on-error={}; :put "Akses dari ${iface} diizinkan di firewall input." }`,
+    `/ip firewall filter add chain=input in-interface=${iface} action=accept comment="${c}"`,
+    `:do { /ip firewall filter move [find where comment="${c}" && chain="input"] destination=0 } on-error={}`,
     nm ? `:put "${c} (${label}) terpasang. LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}"` : `:put "${c} (${label}) terpasang. Router diremote lewat IP VPN ${s.wgIp || s.tunnelIp}"`,
     nm ? `:log info "${c} (${label}) terpasang: LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}"` : `:log info "${c} (${label}) terpasang tanpa NETMAP"`,
   ];
