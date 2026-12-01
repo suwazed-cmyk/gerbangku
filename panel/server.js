@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.6.2";
+const VERSION = "0.6.3";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -3492,7 +3492,7 @@ ADDONS.noc = {
   color: "violet",
   tagline: "Monitoring router MikroTik: trafik, CPU, latensi, alert.",
   features: ["SNMP v2c lewat VPN, tanpa port forwarding", "Router dari panel ditambah otomatis", "Latensi & packet loss, alert Telegram/webhook", "Login cukup di panel"],
-  desc: "Memantau semua router di panel lewat IP VPN-nya. Router yang ditambah atau dihapus di panel ikut berubah di NOC. Tempel script SNMP dari NOC (Pengaturan › Router › Edit) ke tiap router.",
+  desc: "Memantau semua router di panel lewat IP VPN-nya. Router yang ditambah atau dihapus di panel ikut berubah di NOC. Cukup hidupkan SNMP di tiap MikroTik: /snmp set enabled=yes.",
   note: "Pemasangan kurang dari 1 menit (cukup Python 3).",
   license: "Gratis dipakai, tidak boleh dijual.",
   repo: process.env.GERBANGKU_REPO_NOC || "https://github.com/suwazed-cmyk/noc-monitoring.git",
@@ -3911,7 +3911,7 @@ async function addonCheck(id) {
     try { cfg = JSON.parse(fs.readFileSync(NOC_DIR + "/config.json", "utf8")); } catch (e) { /* belum ada */ }
     const n = (cfg.routers || []).filter((r) => r.managed === "gerbangku").length;
     add("Router dari panel", d.sites.length ? n === d.sites.length || null : null, `${n} dari ${d.sites.length} router`, n < d.sites.length ? "Disinkron tiap menit; router tanpa IP VPN dilewati" : "");
-    add("Script SNMP router", null, "Tempel dari NOC: Pengaturan › Router › Edit", "");
+    add("SNMP di router", null, "Hidupkan di tiap MikroTik: /snmp set enabled=yes", "");
     return out;
   }
   if (a.genie) {
