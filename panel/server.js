@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.5.1";
+const VERSION = "0.5.2";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -3474,9 +3474,9 @@ ADDONS.acstr069 = {
   name: "ACS TR-069",
   icon: "box",
   color: "teal",
-  tagline: "GenieACS asli tanpa modifikasi, untuk ONT (TR-069).",
-  features: ["GenieACS 1.2 resmi dari npm + MongoDB", "Konfigurasi mode manual siap pakai", "Login cukup di panel · CWMP lewat VPN, tanpa port publik", "Tanpa patch IP virtual: Summon lewat NETMAP tidak didukung"],
-  desc: "GenieACS asli untuk yang tidak memakai NETMAP. Butuh Summon ke ONT di belakang NETMAP? Pilih ACS-Pro. Tidak bisa dipasang bersamaan dengan ACS-Pro. Butuh Ubuntu 22.04/24.04 atau Debian 12 dan CPU dengan dukungan AVX (MongoDB 7).",
+  tagline: "GenieACS asli (UI bawaan) dengan patch IP virtual, untuk ONT (TR-069).",
+  features: ["GenieACS 1.2 resmi dari npm + MongoDB, UI bawaan", "Patch IP virtual: Summon ke ONT di belakang NETMAP", "Konfigurasi mode manual siap pakai", "Login cukup di panel · CWMP lewat VPN, tanpa port publik"],
+  desc: "Alternatif ACS-Pro bagi yang terbiasa dengan GenieACS asli: tampilan bawaan, hanya ditambah patch IP virtual yang diatur panel otomatis. Tidak bisa dipasang bersamaan dengan ACS-Pro. Butuh Ubuntu 22.04/24.04 atau Debian 12 dan CPU dengan dukungan AVX (MongoDB 7).",
   note: "Pemasangan sekitar 5-10 menit.",
   license: "GPL-3.0 (konfigurasi) · GenieACS AGPL-3.0.",
   repo: process.env.GERBANGKU_REPO_ACSTR069 || "https://github.com/suwazed-cmyk/acs-tr069.git",
@@ -3880,8 +3880,7 @@ async function addonCheck(id) {
       add(`Layanan ${l}`, st === "active", st || "tidak ada", st === "active" ? "" : `systemctl restart ${u} · journalctl -u ${u} -n 50`);
     }
     const cidr = readGenieCidr();
-    if (id === "acstr069") add("Patch IP virtual", null, "Tidak ada (GenieACS asli): Summon lewat NETMAP tidak didukung", "Butuh Summon lewat NETMAP? Lepas ACS TR-069 lalu pasang ACS-Pro");
-    else add("Patch IP virtual", geniePatched() ? !!cidr : false, geniePatched() ? (cidr ? `Aktif · ${cidr}` : "Terpasang, rentang belum diisi") : "Belum terpasang (GenieACS asli)", geniePatched() ? (cidr ? "" : "Klik Perbarui") : `bash ${addonDir(id)}/tools/virtual-ip.sh build`);
+    add("Patch IP virtual", geniePatched() ? !!cidr : false, geniePatched() ? (cidr ? `Aktif · ${cidr}` : "Terpasang, rentang belum diisi") : "Belum terpasang (GenieACS asli)", geniePatched() ? (cidr ? "" : "Klik Perbarui") : `bash ${addonDir(id)}/tools/virtual-ip.sh build`);
     const port = addonPort(id);
     const c1 = await httpCode({ port, path: "/" });
     add(`UI GenieACS (port ${port})`, c1 > 0 && c1 < 500, c1 ? `HTTP ${c1}` : "Tidak menjawab", c1 > 0 && c1 < 500 ? "" : "journalctl -u genieacs-ui -n 50");
@@ -4312,7 +4311,7 @@ function acsproInstallSteps(id, req, opts) {
         needrestartGuard();
         const r = await runDetached(job, "acspro", `cd ${dir} && bash ${dir}/${a.installer}`, { cwd: dir, timeoutMs: 60 * 60 * 1000 });
         if (r.code !== 0) return { error: `Pemasangan ${a.name} gagal (lihat log). Log lengkap di VPS: /tmp/${id === "acstr069" ? "acs-tr069" : "acspro"}-install.log` };
-        return { detail: geniePatched() ? "GenieACS ber-patch IP virtual" : id === "acstr069" ? "GenieACS asli" : "GenieACS asli (patch gagal dibangun)" };
+        return { detail: geniePatched() ? "GenieACS ber-patch IP virtual" : "GenieACS asli (patch gagal dibangun)" };
       },
     },
     {
@@ -4326,7 +4325,6 @@ function acsproInstallSteps(id, req, opts) {
         await ensureLoAddr(d);
         await acsFirewall(d);
         const g = await genieSync(d, req);
-        if (g.unpatched && id === "acstr069") return { detail: "GenieACS asli: Summon lewat NETMAP tidak didukung" };
         if (g.unpatched) return { ok: null, detail: "Patch IP virtual tidak aktif: Summon lewat NETMAP belum bisa", hint: `bash ${dir}/tools/virtual-ip.sh build` };
         return { detail: `Rentang IP virtual: ${readGenieCidr() || "-"}` };
       },

@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.5.2
+- ACS TR-069 kini memakai patch IP virtual seperti ACS-Pro: Summon ke ONT di belakang NETMAP berjalan, rentang IP virtual diatur panel otomatis
+
 ## 0.5.1
 - Aplikasi ACS TR-069 (GenieACS asli, tanpa modifikasi) sebagai alternatif ACS-Pro
 - ACS-Pro dan ACS TR-069 tidak bisa dipasang bersamaan; melepas salah satunya membersihkan layanan GenieACS agar yang lain bisa dipasang
