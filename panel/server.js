@@ -782,7 +782,11 @@ async function applyAll(d, removedSubnets) {
   const peers = await onlinePeers();
   for (const s of d.sites.filter((x) => isL2tp(x))) {
     const ifc = peers[s.tunnelIp];
-    if (ifc) await run("ip", ["route", "replace", s.virtualSubnet, "dev", ifc]);
+    if (ifc) {
+      // Pulihkan route ke alamat router: bisa tertutup route lama (misalnya router yang pindah dari WireGuard)
+      await run("ip", ["route", "replace", `${s.tunnelIp}/32`, "dev", ifc]);
+      await run("ip", ["route", "replace", s.virtualSubnet, "dev", ifc]);
+    }
   }
   await ensureLoAddr(d);
   await genieSync(d);
@@ -2025,9 +2029,19 @@ async function wgApply(d) {
     }
   }
   for (const x of d.devices || []) await run("ip", ["route", "replace", `${x.ip}/32`, "dev", WG_IFACE, "src", w.vpsIp]);
-  for (const s of d.sites.filter((x) => isWg(x) && x.wgIp)) {
+  const wgSites = d.sites.filter((x) => isWg(x) && x.wgIp);
+  for (const s of wgSites) {
     await run("ip", ["route", "replace", `${s.wgIp}/32`, "dev", WG_IFACE, "src", w.vpsIp]);
     await run("ip", ["route", "replace", s.virtualSubnet, "dev", WG_IFACE, "src", w.vpsIp]);
+  }
+  // Route lama di wg0 (router yang pindah ke L2TP/ZeroTier, router atau perangkat yang dihapus) dibersihkan,
+  // supaya tidak menutupi route ppp/zt untuk alamat yang sama.
+  const want = new Set([...(d.devices || []).map((x) => `${x.ip}/32`), ...wgSites.flatMap((s) => [`${s.wgIp}/32`, s.virtualSubnet])]);
+  const cur = await run("ip", ["-o", "-4", "route", "show", "dev", WG_IFACE]);
+  for (const line of cur.out.split("\n")) {
+    const dst = line.trim().split(/\s+/)[0] || "";
+    if (!/^\d+\.\d+\.\d+\.\d+(\/\d+)?$/.test(dst)) continue;
+    if (!want.has(dst.includes("/") ? dst : dst + "/32")) await run("ip", ["route", "del", dst, "dev", WG_IFACE]);
   }
   await wgFirewall(w.port);
   return { ok: true };
