@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.6.1
+- Kartu aplikasi hanya menampilkan "Pembaruan tersedia" dan versinya; rincian perubahan tampil saat Perbarui diklik
+- Rincian perubahan tidak lagi terpotong di tengah kalimat
+
 ## 0.6.0
 - Aplikasi NOC Monitor: monitoring router (SNMP, latensi, alert) lewat VPN, tanpa port forwarding
 - Router di panel otomatis dipantau NOC dan ikut terhapus bila dihapus di panel; login cukup di panel

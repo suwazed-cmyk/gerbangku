@@ -487,7 +487,7 @@
   .subi .check{margin:0}
   .subr{display:flex;align-items:center;gap:8px;margin-top:8px}
   .subr input{max-width:220px}
-  .ad-upd{display:flex;gap:8px;align-items:flex-start;margin:-4px 18px 14px;padding:9px 12px;border-radius:var(--r-sm);background:var(--primary-soft);color:var(--primary);font-size:12.5px;line-height:1.45}
+  .ad-upd{display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:-4px 18px 14px;padding:9px 12px;border-radius:var(--r-sm);background:var(--primary-soft);color:var(--primary);font-size:12.5px;line-height:1.45}
   .ad-upd svg{width:15px;height:15px;flex:none;margin-top:1px}
   .ad-acts{gap:8px}
   .upd-dot{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:99px;background:#f59e0b;color:#111;font-weight:600;font-size:10.5px;text-decoration:none}
@@ -2598,7 +2598,7 @@ function paintAddons() {
           </div></div>
       </div>
       <p class="ad-tg">${esc(a.tagline || a.desc)}</p>
-      ${a.update ? `<div class="ad-upd">${ic("dl")}<span>Pembaruan tersedia${a.update.changes && a.update.changes.length ? ` — ${esc(a.update.changes[0].items.join("; "))}` : a.update.notes ? ` — ${esc(a.update.notes.replace(/^v[\d.]+:\s*/, ""))}` : ""}</span></div>` : ""}
+      ${a.update ? `<div class="ad-upd">${ic("dl")}<span>Pembaruan tersedia${a.update.changes && a.update.changes.length ? ` · v${esc(a.update.changes[0].v)}` : ""}</span></div>` : ""}
       <div class="ad-tf">${a.update ? `<button class="btn" data-ad="update" data-id="${esc(a.id)}">${ic("dl")}Perbarui</button>` : `<button class="btn" data-ad="detail" data-id="${esc(a.id)}">Detail</button>`}${adOpen(a)}</div>
     </div>`;
   };

@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -3188,7 +3188,7 @@ function parseChangelog(text) {
     const h = line.match(/^##\s*v?([\d.]+)/);
     if (h) { cur = { v: h[1], items: [] }; out.push(cur); continue; }
     const b = line.match(/^\s*[-*]\s+(.+)/);
-    if (b && cur && cur.items.length < 6) cur.items.push(b[1].trim().slice(0, 140));
+    if (b && cur && cur.items.length < 6) cur.items.push(b[1].trim().slice(0, 400));
   }
   return out;
 }
