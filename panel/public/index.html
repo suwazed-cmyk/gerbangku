@@ -1500,6 +1500,8 @@ Object.assign(I18N.en, {
   "Semua beres. MikroTik dan perangkat LAN-nya bisa diremote lewat VPN.": "All good. The MikroTik and its LAN devices can be reached remotely over the VPN.",
   "Semua beres. MikroTik bisa diremote lewat VPN.": "All good. The MikroTik can be reached remotely over the VPN.",
   "Akses antar router": "Access between routers",
+  "Subnet atau NETMAP berubah. Pasang script ini di MikroTik": "Subnet or NETMAP changed. Install this script on the MikroTik",
+  "Script tersalin": "Script copied",
   ", beserta port forwarding-nya.": ", including its port forwards.",
   "Memeriksa jalur dari VPS ke MikroTik, jaringan LAN, dan akses remote.": "Checking the path from the VPS to the MikroTik, the LAN network, and remote access.",
   "IP VPS di VPN": "VPS IP in the VPN",
@@ -2247,6 +2249,15 @@ function trDoneDialog(x, from, to) {
   ROUTE_AFTER_CLOSE = true;
   $("#trScript").onclick = () => { ROUTE_AFTER_CLOSE = false; closeModal(); location.hash = `#/router/${x.id}/script`; };
 }
+// Dialog berisi script terbaru router ini (setelah subnet/NETMAP diubah)
+function scriptDialog(x, title, intro) {
+  modal(esc(title), `
+    <p style="margin-top:0">${esc(intro)} <b>${esc(x.name)}</b> lewat Winbox → New Terminal.</p>
+    <div class="codebox"><pre class="code" style="max-height:220px;padding-top:46px">${esc(x.script)}</pre><button class="btn sm" data-copy="${esc(x.script)}" data-msg="Script tersalin">${ic("copy")}Salin</button></div>`,
+    `<button class="btn" id="sdScript">${ic("code")}Buka tab Script</button><button class="btn pri" data-act="closemodal">Selesai</button>`, { size: "lg" });
+  ROUTE_AFTER_CLOSE = true;
+  $("#sdScript").onclick = () => { ROUTE_AFTER_CLOSE = false; closeModal(); location.hash = `#/router/${x.id}/script`; };
+}
 // Script MikroTik berubah (rentang IP virtual, jaringan VPN, subnet, atau pembaruan panel)
 function netStaleNote(x, style) {
   return x.netStale && !x.wgStale && !x.ztStale ? `<div class="note warn"${style ? ` style="${style}"` : ""}>${ic("alert")}<div><b>Pasang ulang script MikroTik</b>Rentang IP virtual, jaringan VPN, atau isi script berubah. Salin script terbaru dari tab <a href="#/router/${x.id}/script">Script MikroTik</a> ke MikroTik, lalu klik <a href="#" data-act="netdone" data-id="${x.id}">Sudah dipasang</a>.</div></div>` : "";
@@ -2936,8 +2947,12 @@ function openEdit(id) {
       const r = await api("/api/sites/" + id, { method: "PUT", body: f });
       const net = f.realSubnet.trim() !== x.realSubnet || (f.virtualSubnet && f.virtualSubnet !== x.virtualSubnet) || f.transport !== x.transport || f.netmap !== (x.netmap !== false);
       await load(); route();
+      const from = x.transport || "l2tp";
       if (r.bindError) doneDialog("Disimpan, ZeroTier belum disetujui", esc(r.bindError), "warn", false);
-      else doneDialog("Perubahan disimpan", net ? "Subnet atau jalur berubah. Pasang ulang script terbaru di MikroTik router ini." : "", "ok", !net);
+      // Jalur berubah: langsung tampilkan script jalur baru, sama seperti menu Ubah jalur VPN
+      else if (f.transport && f.transport !== from) trDoneDialog(site(id), from, f.transport);
+      else if (net) scriptDialog(site(id), "Perubahan disimpan", "Subnet atau NETMAP berubah. Pasang script ini di MikroTik");
+      else doneDialog("Perubahan disimpan", "", "ok", true);
     } catch (e) { $("#fErr").textContent = e.message; busyBtn($("#fSave"), false); }
   };
 }
