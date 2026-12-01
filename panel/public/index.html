@@ -121,6 +121,7 @@
   .pill.bad{background:var(--warn-soft);color:var(--warn)}
   .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
   .dot.wait{background:var(--muted);box-shadow:0 0 0 3px var(--subtle)}
+  .zt-nm .dot{margin-right:8px;vertical-align:middle;position:relative;top:-1px}
   .pill.wait{background:var(--subtle);color:var(--muted);border:1px solid var(--line)}
   .pill.info{background:var(--primary-soft);color:var(--primary)}
   .up{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:56px;text-align:right}
@@ -1505,6 +1506,10 @@ Object.assign(I18N.en, {
   "Semua beres. MikroTik bisa diremote lewat VPN.": "All good. The MikroTik can be reached remotely over the VPN.",
   "Akses antar router": "Access between routers",
   "Anggota WireGuard": "WireGuard members",
+  "IP publik": "Public IP",
+  "Menunggu pemasangan": "Awaiting installation",
+  "Tidak aktif": "Inactive",
+  "IP publik tersalin": "Public IP copied",
   "Ubah port forwarding": "Edit port forward",
   "Port forwarding diubah": "Port forward updated",
   "Protokol": "Protocol",
@@ -4209,21 +4214,30 @@ async function setWireguard(b) {
   const rx = S.reduce((a, x) => a + x.rx, 0), tx = S.reduce((a, x) => a + x.tx, 0);
   const order = (x) => (x.online ? 1 : x.installed ? 0 : 2);
   const hs = (x) => (x.handshake ? esc(ztAgo(x.handshake)) : '<span class="muted">belum pernah</span>');
+  // IP publik ISP dari endpoint WireGuard (IP:port terakhir yang dipakai peer); port tampil saat diarahkan
+  const pubIp = (x) => {
+    const e = String(x.endpoint || "");
+    if (!e) return '<span class="muted">—</span>';
+    const m = e.match(/^\[?([^\]]+?)\]?:(\d+)$/);
+    const ip = m ? m[1] : e;
+    return `<span class="mono${x.online ? "" : " muted"}" title="${esc(e)}${x.online ? "" : " · terakhir terlihat"}">${esc(ip)}</span>${copyBtn(ip, "IP publik tersalin")}`;
+  };
+  const dotOf = (x, dev) => x.online ? '<span class="dot ok" title="Tersambung"></span>' : !dev && x.installed ? '<span class="dot bad" title="Terputus"></span>' : `<span class="dot wait" title="${dev ? "Tidak aktif" : "Menunggu pemasangan"}"></span>`;
   const rows = [...S].sort((a, c) => order(a) - order(c) || a.name.localeCompare(c.name, "id")).map((x) => {
     const nm = (site(x.id) || {}).netmap !== false;
-    return `<tr class="click" data-go="#/router/${esc(x.id)}"><td><div class="zt-dev"><span class="zt-av router">${ic("router")}</span><div style="min-width:0"><div class="zt-nm">${esc(x.name)}${x.stale ? ' <span class="tag gray">pasang ulang script</span>' : ""}</div><div class="muted zt-small">${nm ? "Router · NETMAP" : "Router"}</div></div></div></td>
+    return `<tr class="click" data-go="#/router/${esc(x.id)}"><td><div class="zt-dev"><span class="zt-av router">${ic("router")}</span><div style="min-width:0"><div class="zt-nm">${dotOf(x)}${esc(x.name)}${x.stale ? ' <span class="tag gray">pasang ulang script</span>' : ""}</div><div class="muted zt-small">${x.online ? "Tersambung" : x.installed ? "Terputus" : "Menunggu pemasangan"} · ${nm ? "Router · NETMAP" : "Router"}</div></div></div></td>
       <td class="mono">${esc(x.wgIp || "—")}</td>
       <td class="hide-sm mono">${nm ? esc(x.virtualSubnet) : "—"}</td>
       <td class="hide-md">${hs(x)}</td>
       <td class="hide-md muted">${x.handshake ? `↓ ${wgBytes(x.rx)} · ↑ ${wgBytes(x.tx)}` : "—"}</td>
-      <td>${x.online ? `<span class="pill ok">Tersambung</span>` : x.installed ? `<span class="pill bad">Terputus</span>` : `<span class="pill wait">Menunggu</span>`}</td>
+      <td>${pubIp(x)}</td>
       <td class="r"><a class="btn sm" href="#/router/${esc(x.id)}/script">${ic("code")}Script</a></td></tr>`;
-  }).concat([...L].sort((a, c) => (c.online ? 1 : 0) - (a.online ? 1 : 0) || a.name.localeCompare(c.name, "id")).map((x) => `<tr class="click" data-dev="${esc(x.id)}"><td><div class="zt-dev"><span class="zt-av">${ic("qr")}</span><div style="min-width:0"><div class="zt-nm">${esc(x.name)}${x.stale ? ' <span class="tag gray">scan ulang</span>' : ""}</div><div class="muted zt-small">Perangkat</div></div></div></td>
+  }).concat([...L].sort((a, c) => (c.online ? 1 : 0) - (a.online ? 1 : 0) || a.name.localeCompare(c.name, "id")).map((x) => `<tr class="click" data-dev="${esc(x.id)}"><td><div class="zt-dev"><span class="zt-av">${ic("qr")}</span><div style="min-width:0"><div class="zt-nm">${dotOf(x, true)}${esc(x.name)}${x.stale ? ' <span class="tag gray">scan ulang</span>' : ""}</div><div class="muted zt-small">${x.online ? "Tersambung" : "Tidak aktif"} · Perangkat</div></div></div></td>
       <td class="mono">${esc(x.ip)}</td>
       <td class="hide-sm">—</td>
       <td class="hide-md">${hs(x)}</td>
       <td class="hide-md muted">${x.handshake ? `↓ ${wgBytes(x.rx || 0)} · ↑ ${wgBytes(x.tx || 0)}` : "—"}</td>
-      <td>${x.online ? `<span class="pill ok">Tersambung</span>` : `<span class="pill wait">Tidak aktif</span>`}</td>
+      <td>${pubIp(x)}</td>
       <td class="r" style="white-space:nowrap"><button class="btn sm" data-devqr="${esc(x.id)}">${ic("qr")}QR</button> <button class="btn sm" data-devdl="${esc(x.id)}" title="Unduh .conf">${ic("dl")}.conf</button></td></tr>`));
   b.innerHTML = `
     ${!w.up ? `<div class="note bad">${ic("alert")}<div><b>Interface ${esc(w.iface)} tidak menyala</b>Router WireGuard tidak bisa tersambung. Coba <code>systemctl restart wg-quick@${esc(w.iface)}</code>, atau buka <a href="#/addon">Aplikasi → WireGuard → Periksa</a>.</div></div>` : ""}
@@ -4254,7 +4268,7 @@ async function setWireguard(b) {
     </div>
     <div class="card" style="margin-top:12px">
       <div class="ch"><h2>Anggota WireGuard</h2><span class="muted" style="font-size:12.5px">${S.length} router · ${L.length} perangkat</span></div>
-      ${rows.length ? `<div class="zt-tw"><table class="t"><thead><tr><th>Nama</th><th>IP VPN</th><th class="hide-sm">IP virtual</th><th class="hide-md">Handshake</th><th class="hide-md">Data</th><th>Status</th><th class="r"></th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+      ${rows.length ? `<div class="zt-tw"><table class="t"><thead><tr><th>Nama</th><th>IP VPN</th><th class="hide-sm">IP virtual</th><th class="hide-md">Handshake</th><th class="hide-md">Data</th><th>IP publik</th><th class="r"></th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`
         : `<div class="empty"><div class="big">${ic("bolt")}</div><h3>Belum ada anggota</h3><p>Tambah router MikroTik, atau perangkat (HP, laptop, PC) untuk remote semua router.</p><button class="btn pri" style="margin-top:12px" id="wgAdd2">${ic("plus")}Tambah</button></div>`}
     </div>`;
   paintIcons(b);

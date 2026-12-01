@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.6.5
+- WireGuard: kolom IP publik ISP tiap router dan perangkat (dari endpoint WireGuard), bisa disalin
+- Status tersambung menjadi titik di samping nama
+
 ## 0.6.4
 - NOC Monitor: router panel dipilih dari daftar saat Tambah router (tidak lagi masuk otomatis)
 
