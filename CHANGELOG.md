@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.5.1
+- Aplikasi ACS TR-069 (GenieACS asli, tanpa modifikasi) sebagai alternatif ACS-Pro
+- ACS-Pro dan ACS TR-069 tidak bisa dipasang bersamaan; melepas salah satunya membersihkan layanan GenieACS agar yang lain bisa dipasang
+- GenieACS yang dipasang di luar panel tidak ditimpa
+
 ## 0.5.0
 - Aplikasi ACS-Pro (GenieACS) bisa dipasang dari menu Aplikasi: MongoDB, GenieACS ber-patch IP virtual, konfigurasi siap pakai
 - Rentang IP virtual untuk Summon diisi panel otomatis; ONT menghubungi ACS lewat VPN (port CWMP dibuka hanya untuk jaringan panel)

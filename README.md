@@ -74,6 +74,7 @@ Dipasang dan dilepas dari menu **Aplikasi** di panel. Setiap aplikasi punya repo
 | ZeroTier | Jalur VPN tambahan untuk RouterOS v7 ARM/ARM64, controller di VPS. Controller ZeroTier gratis untuk non-komersial; pemakaian usaha perlu lisensi dari ZeroTier, Inc. |
 | Bilingku | Billing PPPoE & hotspot MikroTik ([repo](https://github.com/suwazed-cmyk/bilingku), GPL-2.0) |
 | ACS-Pro (GenieACS) | ACS TR-069 untuk ONT dengan patch IP virtual: Summon lewat NETMAP, rentang diatur panel, ONT melapor lewat VPN, login cukup di panel ([repo](https://github.com/suwazed-cmyk/acspro), AGPL-3.0). Butuh Ubuntu 22.04/24.04 atau Debian 12 |
+| ACS TR-069 (GenieACS asli) | GenieACS resmi tanpa modifikasi, untuk yang tidak butuh Summon lewat NETMAP ([repo](https://github.com/suwazed-cmyk/acs-tr069)). Tidak bisa dipasang bersamaan dengan ACS-Pro |
 
 ## Perintah di VPS
 
