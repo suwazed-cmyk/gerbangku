@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.9
+- Ringkasan Tes koneksi sesuai yang dites: MikroTik dan perangkat LAN bisa diremote lewat VPN; GenieACS hanya disebut bila aplikasinya terpasang
+
 ## 0.4.8
 - Script MikroTik lebih ringkas: keterangan satu baris, pengecekan bentrok dan hapus pengaturan lama dipersingkat
 - Pesan selesai menyebut nama router: "Gerbangku: <router> terpasang (<jalur>)"

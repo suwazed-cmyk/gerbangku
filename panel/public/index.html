@@ -1496,6 +1496,12 @@ function trStart() {
 let LANG = "id";
 try { LANG = localStorage.getItem("gbk-lang") || ""; } catch (e) { LANG = ""; }
 if (!LANG) LANG = String(navigator.language || "").toLowerCase().startsWith("id") ? "id" : "en";
+Object.assign(I18N.en, {
+  "Semua beres. MikroTik dan perangkat LAN-nya bisa diremote lewat VPN.": "All good. The MikroTik and its LAN devices can be reached remotely over the VPN.",
+  "Semua beres. MikroTik bisa diremote lewat VPN.": "All good. The MikroTik can be reached remotely over the VPN.",
+  "Semua beres. MikroTik dan perangkat LAN-nya bisa diremote lewat VPN. GenieACS dapat menjangkau ONT di router ini.": "All good. The MikroTik and its LAN devices can be reached remotely over the VPN. GenieACS can reach the ONTs on this router.",
+  "Semua beres. MikroTik bisa diremote lewat VPN. GenieACS dapat menjangkau ONT di router ini.": "All good. The MikroTik can be reached remotely over the VPN. GenieACS can reach the ONTs on this router.",
+});
 function t(s) { return (LANG !== "id" && I18N[LANG] && I18N[LANG][s]) || s; }
 function i18nStatic(root) {
   (root || document).querySelectorAll("[data-t]").forEach((el) => { if (el.dataset.t0 === undefined) el.dataset.t0 = el.textContent; el.textContent = t(el.dataset.t0); });
@@ -2739,6 +2745,12 @@ function openTest(id) {
   TEST = { id: x.id, plan: null, res: {}, running: false, done: false };
   runTest();
 }
+// Ringkasan tes yang lolos: sesuai langkah yang dites (LAN hanya bila NETMAP aktif, GenieACS hanya bila aplikasinya terpasang)
+function testOkText(P) {
+  const lan = P.some((s) => s.key === "ping-gw");
+  const genie = P.some((s) => s.key === "genie");
+  return (lan ? "Semua beres. MikroTik dan perangkat LAN-nya bisa diremote lewat VPN." : "Semua beres. MikroTik bisa diremote lewat VPN.") + (genie ? " GenieACS dapat menjangkau ONT di router ini." : "");
+}
 function drawSteps() {
   if (!TEST || !$("#tstSteps") || !TEST.plan) return;
   const P = TEST.plan;
@@ -2752,7 +2764,7 @@ function drawSteps() {
     $("#tstSub").textContent = `Selesai · ${P.length} langkah`;
     $("#tstSum").innerHTML = fail
       ? `<div class="tst-sum fail">${ic("alert")}${fail} langkah perlu diperbaiki. Lihat saran di bawah langkah yang gagal.</div>`
-      : `<div class="tst-sum ok">${ic("check")}Semua beres. GenieACS dapat menjangkau ONT di router ini.</div>`;
+      : `<div class="tst-sum ok">${ic("check")}${testOkText(P)}</div>`;
     if (btn) btn.disabled = false;
   } else { $("#tstSum").innerHTML = ""; if (btn) btn.disabled = true; }
 }
