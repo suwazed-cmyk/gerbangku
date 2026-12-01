@@ -1,21 +1,121 @@
-MIT License
+Lisensi Gerbangku 1.0 / Gerbangku License 1.0
 
+Hak cipta (c) 2026 suwazed-cmyk
 Copyright (c) 2026 suwazed-cmyk
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+=====================================================================
+BAHASA INDONESIA
+=====================================================================
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Izin
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Setiap orang atau organisasi, tanpa biaya, boleh:
+
+  a. memakai perangkat lunak ini untuk keperluan apa pun, termasuk untuk
+     menjalankan usahanya sendiri (misalnya ISP atau RT-RW Net yang
+     mengelola router dan pelanggannya sendiri);
+  b. memasangnya di server miliknya sendiri atau server yang dikelola
+     untuk organisasinya sendiri;
+  c. mengubah kode sumbernya;
+  d. membagikan salinan, asli maupun yang sudah diubah, secara gratis,
+     dengan lisensi yang sama ini dan menyertakan pemberitahuan hak cipta
+     serta teks lisensi ini.
+
+Mengganti nama panel lewat pengaturan di dalam panel diperbolehkan.
+
+2. Larangan
+
+Tanpa izin tertulis lebih dulu dari pemegang hak cipta, Anda tidak boleh:
+
+  a. menjual, menyewakan, atau mensublisensikan perangkat lunak ini atau
+     versi yang sudah diubah, atau memungut biaya untuk mendapatkannya;
+  b. menawarkannya kepada pihak lain sebagai layanan berbayar, misalnya
+     menjual akses panel ke ISP lain (hosting/SaaS), atau menjadikannya
+     bagian dari produk atau paket pemasangan berbayar;
+  c. menghapus atau mengubah pemberitahuan hak cipta dan lisensi, atau
+     mengaku perangkat lunak ini sebagai karya Anda sendiri.
+
+3. Komponen pihak ketiga
+
+Komponen pihak ketiga yang disertakan atau dipasang oleh perangkat lunak
+ini tetap memakai lisensinya masing-masing (lihat README.md).
+
+4. Versi sebelumnya
+
+Versi yang diterbitkan sebelum lisensi ini berlaku (sampai dengan
+v0.4.19) tetap berlisensi MIT bagi siapa pun yang telah memperolehnya.
+
+5. Berakhirnya izin
+
+Izin dalam lisensi ini berakhir otomatis bila Anda melanggar salah satu
+ketentuannya.
+
+6. Tanpa jaminan
+
+PERANGKAT LUNAK INI DISEDIAKAN "SEBAGAIMANA ADANYA", TANPA JAMINAN APA
+PUN, BAIK TERSURAT MAUPUN TERSIRAT, TERMASUK JAMINAN KELAYAKAN UNTUK
+DIPERDAGANGKAN, KESESUAIAN UNTUK TUJUAN TERTENTU, DAN TIDAK MELANGGAR HAK
+PIHAK LAIN. PEMEGANG HAK CIPTA TIDAK BERTANGGUNG JAWAB ATAS KLAIM,
+KERUSAKAN, ATAU KERUGIAN APA PUN YANG TIMBUL DARI ATAU BERKAITAN DENGAN
+PERANGKAT LUNAK INI ATAU PEMAKAIANNYA.
+
+Bila terdapat perbedaan arti antara teks Bahasa Indonesia dan Bahasa
+Inggris, teks Bahasa Indonesia yang berlaku.
+
+=====================================================================
+ENGLISH
+=====================================================================
+
+1. Permissions
+
+Any person or organization may, free of charge:
+
+  a. use this software for any purpose, including running their own
+     business (for example an ISP or community network managing its own
+     routers and customers);
+  b. install it on their own servers or on servers operated for their own
+     organization;
+  c. modify the source code;
+  d. share copies, original or modified, free of charge, under this same
+     license and including this copyright notice and license text.
+
+Changing the panel name through the panel's own settings is allowed.
+
+2. Restrictions
+
+Without prior written permission from the copyright holder, you may not:
+
+  a. sell, rent, or sublicense this software or modified versions of it,
+     or charge a fee for obtaining it;
+  b. offer it to others as a paid service, for example selling access to
+     the panel to other ISPs (hosting/SaaS), or include it in a paid
+     product or paid installation package;
+  c. remove or alter the copyright and license notices, or present this
+     software as your own work.
+
+3. Third-party components
+
+Third-party components included in or installed by this software remain
+under their own licenses (see README.md).
+
+4. Earlier versions
+
+Versions published before this license took effect (up to and including
+v0.4.19) remain under the MIT License for anyone who obtained them.
+
+5. Termination
+
+The permissions in this license end automatically if you breach any of
+its terms.
+
+6. No warranty
+
+THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+ITS USE.
+
+If the Indonesian and English texts differ in meaning, the Indonesian
+text prevails.

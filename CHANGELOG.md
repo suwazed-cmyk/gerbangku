@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.20
+- Lisensi berganti ke Lisensi Gerbangku 1.0: gratis dipakai siapa pun (termasuk untuk usaha sendiri), tidak boleh dijual atau dijadikan layanan berbayar tanpa izin
+
 ## 0.4.19
 - Port forwarding: pilihan protokol TCP, UDP, atau TCP + UDP, dan layanan SNMP (UDP 161)
 - Port forwarding bisa dibatasi "Hanya dari IP" tertentu, misalnya server pemantau

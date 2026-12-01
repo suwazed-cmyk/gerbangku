@@ -116,7 +116,9 @@ cd /root/gerbangku && git pull && bash install-panel.sh
 
 ## Lisensi
 
-Kode di repo ini berlisensi **MIT** (lihat `LICENSE`).
+Kode di repo ini memakai **Lisensi Gerbangku 1.0** (lihat `LICENSE`): **gratis dipakai siapa pun**, termasuk ISP dan RT-RW Net untuk usahanya sendiri, boleh diubah dan dibagikan gratis, tetapi **tidak boleh dijual**, disewakan, atau dijadikan layanan/paket berbayar tanpa izin tertulis pemilik.
+
+Versi sampai v0.4.19 tetap berlisensi MIT bagi yang sudah memperolehnya.
 
 Komponen pihak ketiga:
 
