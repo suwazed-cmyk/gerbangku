@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.24
+- Tulisan hak cipta di bawah menu dipersingkat menjadi "© suwazed"
+
 ## 0.4.23
 - Kartu Server L2TP lebih ringkas: keterangan port firewall provider dihapus
 
