@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.5.2";
+const VERSION = "0.6.0";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -3010,7 +3010,7 @@ async function cfRollback(job) {
 }
 
 // ---------- Subdomain layanan (GenieACS + aplikasi aplikasi yang terpasang) ----------
-const SUB_DEF = { "panel-acs": "ont", bilingku: "billing" };
+const SUB_DEF = { "panel-acs": "ont", bilingku: "billing", noc: "noc" };
 function subServices(d) {
   d = d || loadData();
   // Subdomain GenieACS hanya ditawarkan bila GenieACS terpasang di VPS ini
@@ -3018,7 +3018,7 @@ function subServices(d) {
   for (const [id, a] of Object.entries(ADDONS)) {
     if (a.kind !== "aplikasi" || !addonInstalled(d, id) || a.genie) continue;
     // Aplikasi hanya mendengar di 127.0.0.1, jadi subdomainnya dilayani panel lewat port web (80/443)
-    out[id] = { label: a.name, port: () => a.port, def: SUB_DEF[id] || id, stdOnly: true, addon: true };
+    out[id] = { label: a.name, port: () => addonPort(id), def: SUB_DEF[id] || id, stdOnly: true, addon: true };
   }
   return out;
 }
@@ -3485,6 +3485,30 @@ ADDONS.acstr069 = {
   installer: "install.sh --addon",
   genie: true,
 };
+ADDONS.noc = {
+  kind: "aplikasi",
+  name: "NOC Monitor",
+  icon: "pulse",
+  color: "violet",
+  tagline: "Monitoring router MikroTik: trafik, CPU, latensi, alert.",
+  features: ["SNMP v2c lewat VPN, tanpa port forwarding", "Router dari panel ditambah otomatis", "Latensi & packet loss, alert Telegram/webhook", "Login cukup di panel"],
+  desc: "Memantau semua router di panel lewat IP VPN-nya. Router yang ditambah atau dihapus di panel ikut berubah di NOC. Tempel script SNMP dari NOC (Pengaturan › Router › Edit) ke tiap router.",
+  note: "Pemasangan kurang dari 1 menit (cukup Python 3).",
+  license: "Gratis dipakai, tidak boleh dijual.",
+  repo: process.env.GERBANGKU_REPO_NOC || "https://github.com/suwazed-cmyk/noc-monitoring.git",
+  port: 2125,
+  path: "/noc",
+  installer: "install.sh --addon",
+  unit: "mikrotik-monitor",
+};
+const NOC_DIR = ROOT + "/opt/mikrotik-monitor";
+function readNocPort() {
+  try {
+    return Number(JSON.parse(fs.readFileSync(NOC_DIR + "/config.json", "utf8")).web_port) || 0;
+  } catch (e) {
+    return 0;
+  }
+}
 // Aplikasi GenieACS (ACS-Pro / ACS TR-069) yang terpasang lewat panel; keduanya tidak bisa bersamaan
 function genieApp(d) {
   return Object.keys(ADDONS).find((k) => ADDONS[k].genie && addonInstalled(d, k)) || "";
@@ -3492,6 +3516,7 @@ function genieApp(d) {
 // Port aplikasi: ACS-Pro membaca port UI GenieACS dari genieacs.env (installer bisa menggesernya)
 function addonPort(id) {
   if (ADDONS[id] && ADDONS[id].genie) return readGenieUiPort() || ADDONS[id].port;
+  if (id === "noc") return readNocPort() || ADDONS.noc.port;
   return ADDONS[id] ? ADDONS[id].port : 0;
 }
 const RESERVED_PATHS = ["/api", "/index.html", "/.well-known"];
@@ -3872,6 +3897,21 @@ async function addonCheck(id) {
     const n = d.sites.filter(isWg);
     const on = n.filter((s) => (WG_PEERS.get(s.wgPub) || {}).online).length;
     add("Router WireGuard", n.length ? on === n.length || null : null, n.length ? `${on} dari ${n.length} tersambung` : "Belum ada router memakai WireGuard", n.length && on < n.length ? `Pastikan port UDP ${w.port || 51820} terbuka di firewall provider VPS` : "");
+    return out;
+  }
+  if (id === "noc") {
+    const st = (await run("systemctl", ["is-active", a.unit])).out.trim();
+    add("Layanan NOC Monitor", st === "active", st || "tidak ada", st === "active" ? "" : `systemctl restart ${a.unit} · journalctl -u ${a.unit} -n 50`);
+    const port = addonPort(id);
+    const c = await httpCode({ port, path: "/healthz" });
+    add(`Web NOC (port ${port})`, c === 200, c ? `HTTP ${c}` : "Tidak menjawab", c === 200 ? "" : `journalctl -u ${a.unit} -n 50`);
+    const pth = addonPath(d, id);
+    add(`Alamat ${pth}/ di panel`, !!proxyPathTarget(pth + "/"), "Login cukup di panel", proxyPathTarget(pth + "/") ? "" : "Klik Perbarui");
+    let cfg = {};
+    try { cfg = JSON.parse(fs.readFileSync(NOC_DIR + "/config.json", "utf8")); } catch (e) { /* belum ada */ }
+    const n = (cfg.routers || []).filter((r) => r.managed === "gerbangku").length;
+    add("Router dari panel", d.sites.length ? n === d.sites.length || null : null, `${n} dari ${d.sites.length} router`, n < d.sites.length ? "Disinkron tiap menit; router tanpa IP VPN dilewati" : "");
+    add("Script SNMP router", null, "Tempel dari NOC: Pengaturan › Router › Edit", "");
     return out;
   }
   if (a.genie) {
@@ -4388,6 +4428,85 @@ function acsproRemoveSteps(id, purge) {
     },
   ];
 }
+// NOC Monitor: unduh & penghubung panel sama seperti ACS-Pro, lalu install.sh --addon (Python bawaan)
+function nocInstallSteps(req, opts) {
+  const id = "noc";
+  const a = ADDONS.noc;
+  const dir = addonDir(id);
+  const update = opts && opts.update;
+  const base = acsproInstallSteps(id, req, opts);
+  return [
+    {
+      label: "Periksa sistem",
+      weight: 1,
+      run: async () => {
+        const d = loadData();
+        if (!d.settings.addonKey) return { error: "Kunci aplikasi belum ada, restart panel lalu coba lagi" };
+        const py = await run("python3", ["--version"]);
+        return { detail: py.code === 0 ? py.out.trim() || py.err.trim() : "Python 3 akan dipasang" };
+      },
+    },
+    base[1],
+    base[2],
+    {
+      label: update ? `Perbarui ${a.name}` : `Pasang ${a.name}`,
+      weight: 4,
+      run: async (job) => {
+        const r = await runDetached(job, "noc", `cd ${dir} && bash ${dir}/${a.installer}`, { cwd: dir, timeoutMs: 15 * 60 * 1000 });
+        if (r.code !== 0) return { error: `Pemasangan ${a.name} gagal (lihat log). Cek di VPS: journalctl -u ${a.unit} -n 50` };
+        return { detail: `Port lokal ${readNocPort() || a.port}` };
+      },
+    },
+    {
+      label: "Daftarkan di panel",
+      weight: 1,
+      run: async () => {
+        const d = loadData();
+        const A = (d.settings.addons = d.settings.addons || {});
+        A[id] = Object.assign({}, A[id] || {}, { installed: true, path: addonPath(d, id), at: (A[id] && A[id].at) || new Date().toISOString(), updatedAt: new Date().toISOString() });
+        saveData(d);
+        const c = await httpCode({ port: addonPort(id), path: "/healthz" });
+        if (!DRY_RUN && c !== 200) return { ok: null, detail: "NOC belum menjawab", hint: `journalctl -u ${a.unit} -n 50` };
+        return { detail: `Buka di ${addonPath(d, id)}/ · router diambil dari panel` };
+      },
+    },
+  ];
+}
+function nocRemoveSteps(purge) {
+  const a = ADDONS.noc;
+  return [
+    {
+      label: "Hentikan NOC Monitor",
+      run: async () => {
+        await run("systemctl", ["disable", "--now", a.unit]);
+        try { fs.unlinkSync(`${SYSTEMD_DIR}/${a.unit}.service`); } catch (e) { /* sudah tidak ada */ }
+        await run("systemctl", ["daemon-reload"]);
+        return {};
+      },
+    },
+    {
+      label: purge ? "Hapus aplikasi dan data" : "Simpan data",
+      run: async () => {
+        if (purge) {
+          fs.rmSync(addonDir("noc"), { recursive: true, force: true });
+          fs.rmSync(NOC_DIR, { recursive: true, force: true });
+          return { detail: `${NOC_DIR} dihapus (riwayat & pengaturan)` };
+        }
+        return { detail: `Riwayat & pengaturan tetap di ${NOC_DIR}; dipakai lagi jika dipasang ulang` };
+      },
+    },
+    {
+      label: "Nonaktifkan di panel",
+      run: async () => {
+        const d = loadData();
+        const A = (d.settings.addons = d.settings.addons || {});
+        A.noc = Object.assign({}, A.noc || {}, { installed: false, removedAt: new Date().toISOString() });
+        saveData(d);
+        return { detail: `${a.name} dilepas` };
+      },
+    },
+  ];
+}
 // ONT menghubungi CWMP lewat VPN: izinkan port CWMP dari blok IP panel (IP virtual + jaringan VPN)
 let ACS_FW = "";
 async function acsFirewall(d) {
@@ -4399,6 +4518,7 @@ async function acsFirewall(d) {
   ACS_FW = want;
 }
 function appSteps(id, action, req, purge) {
+  if (id === "noc") return action === "remove" ? nocRemoveSteps(purge) : nocInstallSteps(req, { update: action === "update" });
   if (ADDONS[id] && ADDONS[id].installer) return action === "remove" ? acsproRemoveSteps(id, purge) : acsproInstallSteps(id, req, { update: action === "update" });
   return action === "remove" ? phpRemoveSteps(id, purge) : phpInstallSteps(id, req, { update: action === "update" });
 }
@@ -4687,7 +4807,7 @@ async function addonList(d) {
       const dir = addonDir(id);
       x.hasData = fs.existsSync(dir + "/data");
       if (st.installed) {
-        const r = await run("systemctl", ["is-active", a.genie ? "genieacs-ui" : `addon-${id}`]);
+        const r = await run("systemctl", ["is-active", a.unit || (a.genie ? "genieacs-ui" : `addon-${id}`)]);
         x.running = r.out.trim() === "active" || (DRY_RUN && r.code === 0);
         const g = await run("git", ["-C", dir, "log", "-1", "--format=%h %cs"]);
         x.version = g.code === 0 ? g.out.trim() : "";

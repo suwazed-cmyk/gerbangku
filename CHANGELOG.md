@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.6.0
+- Aplikasi NOC Monitor: monitoring router (SNMP, latensi, alert) lewat VPN, tanpa port forwarding
+- Router di panel otomatis dipantau NOC dan ikut terhapus bila dihapus di panel; login cukup di panel
+- Script SNMP MikroTik disediakan di NOC (Pengaturan › Router › Edit)
+
 ## 0.5.2
 - ACS TR-069 kini memakai patch IP virtual seperti ACS-Pro: Summon ke ONT di belakang NETMAP berjalan, rentang IP virtual diatur panel otomatis
 
