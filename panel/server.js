@@ -873,7 +873,7 @@ function mtCheckLines(st) {
   return [
     `:local s1 ${V.start}; :local e1 ${V.end}; :local s2 ${V.vpn.net}; :local e2 ${V.vpn.net + V.vpn.size - 1}; :local err ""`,
     `:local span do={ :local s [:tostr $1]; :local p [:find $s "/"]; :local q [:find $s "-"]; :if ([:typeof $p] = "num") do={ :local n ([:toip [:pick $s 0 $p]] - 0.0.0.0); :local l [:tonum [:pick $s ($p + 1) [:len $s]]]; :local z 1; :if ($l < 32) do={ :for k from=1 to=(32 - $l) do={ :set z ($z * 2) } }; :set n ($n - ($n % $z)); :return {$n; ($n + $z - 1)} }; :if ([:typeof $q] = "num") do={ :return {([:toip [:pick $s 0 $q]] - 0.0.0.0); ([:toip [:pick $s ($q + 1) [:len $s]]] - 0.0.0.0)} }; :local n ([:toip $s] - 0.0.0.0); :return {$n; $n} }`,
-    `:foreach i in=[/ip address find] do={ :local ifc [/ip address get $i interface]; :local a [/ip address get $i address]; :local x [$span $a]; :if ([:pick $ifc 0 4] != "gbk-" && ${hit}) do={ :set err ("alamat " . $a . " di " . $ifc) } }`,
+    `:foreach i in=[/ip address find] do={ :local ifc [/ip address get $i interface]; :local a [/ip address get $i address]; :local x [$span $a]; :if ([:pick $ifc 0 4] != "gbk-" && [/ip address get $i comment] != $c && ${hit}) do={ :set err ("alamat " . $a . " di " . $ifc) } }`,
     `:foreach i in=[/ip pool find] do={ :foreach r in=[:toarray [/ip pool get $i ranges]] do={ :local x [$span $r]; :if (${hit}) do={ :set err ("pool " . [/ip pool get $i name]) } } }`,
     `:foreach i in=[/ip route find] do={ :local d [:tostr [/ip route get $i dst-address]]; :local g [:tostr [/ip route get $i gateway]]; :if ([/ip route get $i comment] != $c && [:typeof [:find $g "gbk-"]] = "nil" && $d != "0.0.0.0/0") do={ :local x [$span $d]; :if (${hit}) do={ :set err ("route " . $d) } } }`,
   ];
