@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.5.0
+- Aplikasi ACS-Pro (GenieACS) bisa dipasang dari menu Aplikasi: MongoDB, GenieACS ber-patch IP virtual, konfigurasi siap pakai
+- Rentang IP virtual untuk Summon diisi panel otomatis; ONT menghubungi ACS lewat VPN (port CWMP dibuka hanya untuk jaringan panel)
+- UI GenieACS dibuka di alamat panel (/acs/) dan langsung masuk setelah login panel, tanpa login kedua
+
 ## 0.4.24
 - Tulisan hak cipta di bawah menu dipersingkat menjadi "© suwazed"
 

@@ -63,7 +63,7 @@ Ringkasan alamat dan PSK juga disimpan di `/root/gerbangku-info.txt` (hanya root
 | 51820/udp | WireGuard (bisa diganti di panel) |
 | 80, 443, 8088/tcp | Panel (8088 cadangan) |
 | 20001–20999/tcp | Port forwarding router |
-| 62000–62999/tcp | Web ONT lewat aplikasi GenieACS |
+| 62000–62999/tcp | Web ONT lewat aplikasi ACS-Pro |
 
 ## Aplikasi
 
@@ -73,7 +73,7 @@ Dipasang dan dilepas dari menu **Aplikasi** di panel. Setiap aplikasi punya repo
 |---|---|
 | ZeroTier | Jalur VPN tambahan untuk RouterOS v7 ARM/ARM64, controller di VPS. Controller ZeroTier gratis untuk non-komersial; pemakaian usaha perlu lisensi dari ZeroTier, Inc. |
 | Bilingku | Billing PPPoE & hotspot MikroTik ([repo](https://github.com/suwazed-cmyk/bilingku), GPL-2.0) |
-| ACSPro / GenieACS | Menyusul di versi 0.5.0 ([acspro](https://github.com/suwazed-cmyk/acspro), [acs-tr069](https://github.com/suwazed-cmyk/acs-tr069)) |
+| ACS-Pro (GenieACS) | ACS TR-069 untuk ONT dengan patch IP virtual: Summon lewat NETMAP, rentang diatur panel, ONT melapor lewat VPN, login cukup di panel ([repo](https://github.com/suwazed-cmyk/acspro), AGPL-3.0). Butuh Ubuntu 22.04/24.04 atau Debian 12 |
 
 ## Perintah di VPS
 

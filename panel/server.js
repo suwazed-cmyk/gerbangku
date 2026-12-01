@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.24";
+const VERSION = "0.5.0";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -583,6 +583,10 @@ function readGenieUiPort() {
 function genieUrl(d, publicIp) {
   const manual = d.settings && d.settings.genieUrl;
   if (manual) return manual;
+  if (addonInstalled(d, "acspro")) {
+    const base = panelPublicUrl({ publicIp }, d);
+    return base ? base.replace(/\/$/, "") + addonPath(d, "acspro") + "/" : "";
+  }
   const port = readGenieUiPort();
   if (port === null || !publicIp) return "";
   return `http://${publicIp}:${port}`;
@@ -791,6 +795,7 @@ async function applyAll(d, removedSubnets) {
     }
   }
   await ensureLoAddr(d);
+  await acsFirewall(d);
   await genieSync(d);
   if (ztCfg(d)) {
     const r = await syncZtRoutes(d);
@@ -3010,7 +3015,7 @@ function subServices(d) {
   // Subdomain GenieACS hanya ditawarkan bila GenieACS terpasang di VPS ini
   const out = genieOn() ? { acs: { label: "GenieACS", port: () => readGenieUiPort() || 3000, def: "acs", stdOnly: false } } : {};
   for (const [id, a] of Object.entries(ADDONS)) {
-    if (a.kind !== "aplikasi" || !addonInstalled(d, id)) continue;
+    if (a.kind !== "aplikasi" || !addonInstalled(d, id) || id === "acspro") continue;
     // Aplikasi hanya mendengar di 127.0.0.1, jadi subdomainnya dilayani panel lewat port web (80/443)
     out[id] = { label: a.name, port: () => a.port, def: SUB_DEF[id] || id, stdOnly: true, addon: true };
   }
@@ -3447,6 +3452,26 @@ const ADDONS = {
     db: "data/bilingku.db",
   },
 };
+ADDONS.acspro = {
+  kind: "aplikasi",
+  name: "ACS-Pro",
+  icon: "box",
+  color: "blue",
+  tagline: "GenieACS untuk ONT (TR-069) dengan patch IP virtual: Summon lewat NETMAP.",
+  features: ["GenieACS 1.2.16 + MongoDB, konfigurasi mode manual siap pakai", "Patch IP virtual: Summon ke ONT di belakang NETMAP", "Rentang IP virtual diatur panel otomatis", "Login cukup di panel · CWMP lewat VPN, tanpa port publik"],
+  desc: "ACS (TR-069) untuk ONT/ONU semua merek. ONT melapor ke VPS lewat VPN router, Summon memakai IP virtual. Butuh Ubuntu 22.04/24.04 atau Debian 12 dan CPU dengan dukungan AVX (MongoDB 7).",
+  note: "Pemasangan sekitar 10-20 menit (MongoDB dan build GenieACS).",
+  license: "AGPL-3.0 (GenieACS yang dimodifikasi).",
+  repo: process.env.GERBANGKU_REPO_ACSPRO || "https://github.com/suwazed-cmyk/acspro.git",
+  port: 2121,
+  path: "/acs",
+  installer: "install.sh --addon",
+};
+// Port aplikasi: ACS-Pro membaca port UI GenieACS dari genieacs.env (installer bisa menggesernya)
+function addonPort(id) {
+  if (id === "acspro") return readGenieUiPort() || ADDONS.acspro.port;
+  return ADDONS[id] ? ADDONS[id].port : 0;
+}
 const RESERVED_PATHS = ["/api", "/index.html", "/.well-known"];
 function addonState(d, id) {
   const a = ((d.settings || {}).addons || {})[id] || {};
@@ -3466,7 +3491,7 @@ function addonRoutes() {
   const out = [];
   for (const [id, a] of Object.entries(ADDONS)) {
     if (a.kind !== "aplikasi" || !addonInstalled(d, id)) continue;
-    out.push({ id, path: addonPath(d, id), port: a.port });
+    out.push({ id, path: addonPath(d, id), port: addonPort(id) });
   }
   return out;
 }
@@ -3515,7 +3540,7 @@ function jobRestore() {
     if (!j || !j.steps) return;
     if (!j.done && j.detached && ((ADDONS[j.addon] && (j.action === "install" || j.action === "update")) || j.action === "selfupdate")) {
       const ad = ADDONS[j.addon];
-      const steps = j.action === "selfupdate" ? selfUpdateSteps() : ad.kind === "aplikasi" ? phpInstallSteps(j.addon, null, { update: j.action === "update" }) : sysSteps(j.addon, j.action);
+      const steps = j.action === "selfupdate" ? selfUpdateSteps() : ad.kind === "aplikasi" ? appSteps(j.addon, j.action, null) : sysSteps(j.addon, j.action);
       j.resume = true;
       j.log = (j.log || []).concat(["", "== Panel ter-restart, menyambung lagi ke proses yang berjalan"]);
       logActivity(null, `${j.title} dilanjutkan`, "Panel ter-restart, proses dilanjutkan");
@@ -3825,6 +3850,21 @@ async function addonCheck(id) {
     const n = d.sites.filter(isWg);
     const on = n.filter((s) => (WG_PEERS.get(s.wgPub) || {}).online).length;
     add("Router WireGuard", n.length ? on === n.length || null : null, n.length ? `${on} dari ${n.length} tersambung` : "Belum ada router memakai WireGuard", n.length && on < n.length ? `Pastikan port UDP ${w.port || 51820} terbuka di firewall provider VPS` : "");
+    return out;
+  }
+  if (id === "acspro") {
+    for (const [u, l] of [["mongod", "MongoDB"]].concat(GENIE_UNITS)) {
+      const st = (await run("systemctl", ["is-active", u])).out.trim();
+      add(`Layanan ${l}`, st === "active", st || "tidak ada", st === "active" ? "" : `systemctl restart ${u} · journalctl -u ${u} -n 50`);
+    }
+    const cidr = readGenieCidr();
+    add("Patch IP virtual", geniePatched() ? !!cidr : false, geniePatched() ? (cidr ? `Aktif · ${cidr}` : "Terpasang, rentang belum diisi") : "Belum terpasang (GenieACS asli)", geniePatched() ? (cidr ? "" : "Klik Perbarui") : `bash ${addonDir(id)}/tools/virtual-ip.sh build`);
+    const port = addonPort(id);
+    const c1 = await httpCode({ port, path: "/" });
+    add(`UI GenieACS (port ${port})`, c1 > 0 && c1 < 500, c1 ? `HTTP ${c1}` : "Tidak menjawab", c1 > 0 && c1 < 500 ? "" : "journalctl -u genieacs-ui -n 50");
+    const pth = addonPath(d, id);
+    add(`Alamat ${pth}/ di panel`, !!proxyPathTarget(pth + "/"), proxyPathTarget(pth + "/") ? "Login cukup di panel" : "Belum terdaftar di panel", proxyPathTarget(pth + "/") ? "" : "Klik Perbarui");
+    add("URL ACS untuk ONT", true, acsUrlOf(settings(d)) + " (lewat VPN router)");
     return out;
   }
   if (a.kind === "sistem") {
@@ -4179,6 +4219,160 @@ function phpInstallSteps(id, req, opts) {
   });
   return steps;
 }
+// ---------- ACS-Pro (GenieACS) sebagai aplikasi ----------
+// Panel mengunduh repo acspro ke /opt/addons/acspro, menulis data/panel-link.json, lalu menjalankan
+// "install.sh --addon" (MongoDB, GenieACS ber-patch IP virtual, konfigurasi). Rentang IP virtual
+// untuk patch diisi panel (genieSync). Kontrak: docs/kontrak-aplikasi.md
+function acsproInstallSteps(id, req, opts) {
+  const a = ADDONS[id];
+  const dir = addonDir(id);
+  const update = opts && opts.update;
+  return [
+    {
+      label: "Periksa sistem",
+      weight: 1,
+      run: async () => {
+        const d = loadData();
+        if (!d.settings.addonKey) return { error: "Kunci aplikasi belum ada, restart panel lalu coba lagi" };
+        let os = "";
+        try { os = fs.readFileSync(ROOT + "/etc/os-release", "utf8"); } catch (e) { /* tidak ada */ }
+        const code = (os.match(/^VERSION_CODENAME=(.*)$/m) || [])[1] || "";
+        if (!DRY_RUN && !["jammy", "noble", "bookworm"].includes(code.replace(/"/g, ""))) return { error: `ACS-Pro butuh Ubuntu 22.04/24.04 atau Debian 12 (MongoDB 7). VPS ini: ${code || "tidak dikenal"}` };
+        let cpu = "";
+        try { cpu = fs.readFileSync("/proc/cpuinfo", "utf8"); } catch (e) { /* tidak ada */ }
+        if (!DRY_RUN && os.length && process.arch === "x64" && cpu && !/\bavx\b/.test(cpu)) return { error: "CPU VPS tidak mendukung AVX, MongoDB 7 tidak bisa berjalan. Minta provider mengaktifkan AVX atau pilih VPS lain." };
+        const r = await run("df", ["-Pm", ROOT || "/"]);
+        const free = parseInt((r.out.split("\n")[1] || "").split(/\s+/)[3], 10);
+        if (free && free < 3000) return { error: `Ruang disk tinggal ${free} MB (minimal 3 GB untuk MongoDB dan GenieACS)` };
+        return { detail: free ? `Disk kosong ${Math.round(free / 1024)} GB` : "" };
+      },
+    },
+    {
+      label: update ? "Unduh versi terbaru" : "Unduh aplikasi",
+      weight: 2,
+      run: async () => {
+        if (fs.existsSync(dir + "/.git")) {
+          const r = await runStream("git", ["-C", dir, "pull", "--ff-only"], { timeoutMs: 5 * 60 * 1000 });
+          if (r.code !== 0) return { error: "git pull gagal (lihat log). Jika ada berkas yang diubah manual, kembalikan dulu." };
+        } else {
+          if (fs.existsSync(dir) && fs.readdirSync(dir).filter((x) => x !== "data").length) return { error: `Folder ${dir} sudah ada tetapi bukan hasil unduhan aplikasi. Pindahkan dulu.` };
+          fs.mkdirSync(ADDON_ROOT, { recursive: true });
+          const tmp = `${ADDON_ROOT}/.${id}-${Date.now()}`;
+          const r = await runStream("git", ["clone", "--depth", "1", a.repo, tmp], { timeoutMs: 5 * 60 * 1000 });
+          if (r.code !== 0) return { error: `Gagal mengunduh ${a.repo} (lihat log).` };
+          if (fs.existsSync(dir + "/data")) fs.renameSync(dir + "/data", tmp + "/data.keep");
+          fs.rmSync(dir, { recursive: true, force: true });
+          fs.renameSync(tmp, dir);
+          if (fs.existsSync(dir + "/data.keep")) {
+            fs.rmSync(dir + "/data", { recursive: true, force: true });
+            fs.renameSync(dir + "/data.keep", dir + "/data");
+          }
+        }
+        const h = await run("git", ["-C", dir, "log", "-1", "--format=%h %cs"]);
+        return { detail: h.out.trim() ? `Versi ${h.out.trim()}` : "" };
+      },
+    },
+    {
+      label: "Siapkan penghubung panel",
+      weight: 1,
+      run: async () => {
+        const d = loadData();
+        fs.mkdirSync(dir + "/data", { recursive: true });
+        writeIfChanged(dir + "/data/panel-link.json", JSON.stringify({ url: `http://127.0.0.1:${PORT}`, key: d.settings.addonKey, prefix: addonPath(d, id), nbi: nbiBase() }, null, 2), 0o600);
+        return { detail: "data/panel-link.json" };
+      },
+    },
+    {
+      label: update ? "Perbarui ACS-Pro" : "Pasang MongoDB & GenieACS",
+      weight: 30,
+      run: async (job) => {
+        needrestartGuard();
+        const r = await runDetached(job, "acspro", `cd ${dir} && bash ${dir}/${a.installer}`, { cwd: dir, timeoutMs: 60 * 60 * 1000 });
+        if (r.code !== 0) return { error: "Pemasangan ACS-Pro gagal (lihat log). Log lengkap di VPS: /tmp/acspro-install.log" };
+        return { detail: geniePatched() ? "GenieACS ber-patch IP virtual" : "GenieACS asli (patch gagal dibangun)" };
+      },
+    },
+    {
+      label: "Atur IP virtual & jaringan",
+      weight: 1,
+      run: async () => {
+        const d = loadData();
+        const A = (d.settings.addons = d.settings.addons || {});
+        A[id] = Object.assign({}, A[id] || {}, { installed: true, path: addonPath(d, id), at: (A[id] && A[id].at) || new Date().toISOString(), updatedAt: new Date().toISOString() });
+        saveData(d);
+        await ensureLoAddr(d);
+        await acsFirewall(d);
+        const g = await genieSync(d, req);
+        if (g.unpatched) return { ok: null, detail: "Patch IP virtual tidak aktif: Summon lewat NETMAP belum bisa", hint: `bash ${dir}/tools/virtual-ip.sh build` };
+        return { detail: `Rentang IP virtual: ${readGenieCidr() || "-"}` };
+      },
+    },
+    {
+      label: "Uji aplikasi",
+      weight: 1,
+      run: async () => {
+        const port = addonPort(id);
+        for (let i = 0; i < 20; i++) {
+          const code = await new Promise((resolve) => {
+            const rq = http.get({ host: "127.0.0.1", port, path: "/", timeout: 3000 }, (r) => { r.resume(); resolve(r.statusCode); });
+            rq.on("error", () => resolve(0));
+            rq.on("timeout", () => { rq.destroy(); resolve(0); });
+          });
+          if (code && code < 500) return { detail: `UI GenieACS menjawab (HTTP ${code}) · dibuka di ${addonPath(loadData(), id)}/` };
+          await new Promise((z) => setTimeout(z, 1500));
+        }
+        return { error: `UI GenieACS tidak menjawab di port ${port}. Cek: journalctl -u genieacs-ui -n 50` };
+      },
+    },
+  ];
+}
+function acsproRemoveSteps(id, purge) {
+  const a = ADDONS[id];
+  return [
+    {
+      label: "Hentikan layanan GenieACS",
+      run: async () => {
+        for (const s of ["cwmp", "nbi", "fs", "ui"]) await run("systemctl", ["disable", "--now", `genieacs-${s}`]);
+        return { detail: "Database MongoDB dan data GenieACS tetap tersimpan" };
+      },
+    },
+    {
+      label: purge ? "Hapus folder aplikasi" : "Simpan data",
+      run: async () => {
+        if (purge) {
+          fs.rmSync(addonDir(id), { recursive: true, force: true });
+          return { detail: `${addonDir(id)} dihapus (database MongoDB tidak dihapus)` };
+        }
+        return { detail: "Folder aplikasi dan database tetap ada; dipakai lagi jika dipasang ulang" };
+      },
+    },
+    {
+      label: "Nonaktifkan di panel",
+      run: async () => {
+        const d = loadData();
+        const A = (d.settings.addons = d.settings.addons || {});
+        A[id] = Object.assign({}, A[id] || {}, { installed: false, removedAt: new Date().toISOString() });
+        saveData(d);
+        await acsFirewall(d);
+        return { detail: `${a.name} dilepas` };
+      },
+    },
+  ];
+}
+// ONT menghubungi CWMP lewat VPN: izinkan port CWMP dari blok IP panel (IP virtual + jaringan VPN)
+let ACS_FW = "";
+async function acsFirewall(d) {
+  const port = genieOn() ? readGenieEnv("GENIEACS_CWMP_PORT") || String(ACS_PORT) : "";
+  const want = port ? `${vcfg(d).blockText}:${port}` : "";
+  const rule = (k) => { const [src, p] = k.split(":"); return ["INPUT", "-s", src, "-p", "tcp", "--dport", p, "-m", "comment", "--comment", "gerbangku acs", "-j", "ACCEPT"]; };
+  if (ACS_FW && ACS_FW !== want) await ipt(["-D"].concat(rule(ACS_FW)));
+  if (want && (await ipt(["-C"].concat(rule(want)))).code !== 0) await ipt(["-I"].concat(rule(want)));
+  ACS_FW = want;
+}
+function appSteps(id, action, req, purge) {
+  if (ADDONS[id] && ADDONS[id].installer) return action === "remove" ? acsproRemoveSteps(id, purge) : acsproInstallSteps(id, req, { update: action === "update" });
+  return action === "remove" ? phpRemoveSteps(id, purge) : phpInstallSteps(id, req, { update: action === "update" });
+}
 function phpRemoveSteps(id, purge) {
   const a = ADDONS[id];
   const dir = addonDir(id);
@@ -4460,11 +4654,11 @@ async function addonList(d) {
       x.path = addonPath(d, id);
       x.url = addonUrl(d, id);
       x.repo = a.repo.replace(/\.git$/, "");
-      x.port = a.port;
+      x.port = addonPort(id);
       const dir = addonDir(id);
       x.hasData = fs.existsSync(dir + "/data");
       if (st.installed) {
-        const r = await run("systemctl", ["is-active", `addon-${id}`]);
+        const r = await run("systemctl", ["is-active", id === "acspro" ? "genieacs-ui" : `addon-${id}`]);
         x.running = r.out.trim() === "active" || (DRY_RUN && r.code === 0);
         const g = await run("git", ["-C", dir, "log", "-1", "--format=%h %cs"]);
         x.version = g.code === 0 ? g.out.trim() : "";
@@ -4512,7 +4706,7 @@ function proxyHostApp(h) {
   if (!STD_ON || !h) return null;
   const subs = (loadData().settings || {}).subdomains || {};
   const S = subServices();
-  for (const [svc, x] of Object.entries(subs)) if (x && x.host === h && S[svc]) return { id: svc, port: S[svc].port() };
+  for (const [svc, x] of Object.entries(subs)) if (x && x.host === h && S[svc]) return { id: svc === "acs" && addonInstalled(loadData(), "acspro") ? "acspro" : svc, port: S[svc].port() };
   return null;
 }
 // ---------- Gerbang login aplikasi ----------
@@ -4544,13 +4738,27 @@ function appPublic(id, sub) {
   return list.some((p) => typeof p === "string" && p.startsWith("/") && (sub === p || sub.startsWith(p.endsWith("/") ? p : p + "/")));
 }
 // Header ke aplikasi: tanda login dari panel (bila sudah login), tanpa header palsu dari luar dan tanpa cookie sesi panel
-function appAuthHeaders(headers, user) {
+// Token login UI GenieACS (cookie genieacs-ui-jwt, HS256 dengan GENIEACS_UI_JWT_SECRET)
+function genieJwt(user) {
+  const secret = readGenieEnv("GENIEACS_UI_JWT_SECRET");
+  if (!secret) return "";
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ username: user, authMethod: "local", iat: Math.floor(Date.now() / 1000) })}`;
+  return `${body}.${crypto.createHmac("sha256", secret).update(body).digest("base64url")}`;
+}
+function appAuthHeaders(headers, user, id) {
   for (const k of Object.keys(headers)) if (k.startsWith("x-gerbangku-")) delete headers[k];
+  const jwtApp = !!(id && (appManifest(id) || {}).login === "genieacs-jwt");
   if (headers.cookie) {
-    const c = String(headers.cookie).split(";").filter((x) => x.split("=")[0].trim() !== "gerbangku").join(";").trim();
+    const c = String(headers.cookie).split(";").filter((x) => { const k = x.split("=")[0].trim(); return k !== "gerbangku" && !(jwtApp && user && k === "genieacs-ui-jwt"); }).join(";").trim();
     if (c) headers.cookie = c; else delete headers.cookie;
   }
   if (!user) return;
+  // GenieACS tidak membaca header login: panel menyisipkan cookie login GenieACS (akun admin GenieACS)
+  if (jwtApp) {
+    const t = genieJwt((loadData().settings || {}).genieUser || "admin");
+    if (t) headers.cookie = (headers.cookie ? headers.cookie + "; " : "") + `genieacs-ui-jwt=${t}`;
+  }
   const key = (loadData().settings || {}).addonKey;
   if (!key) return;
   const ts = String(Math.floor(Date.now() / 1000));
@@ -4589,7 +4797,7 @@ function proxyPathTarget(pathname) {
   }
   return null;
 }
-function proxyRequest(req, res, port, prefix, user) {
+function proxyRequest(req, res, port, prefix, user, id) {
   let pathPart = req.url;
   if (prefix) {
     if (pathPart === prefix) {
@@ -4599,7 +4807,7 @@ function proxyRequest(req, res, port, prefix, user) {
     pathPart = pathPart.slice(prefix.length) || "/";
   }
   const headers = Object.assign({}, req.headers);
-  appAuthHeaders(headers, user);
+  appAuthHeaders(headers, user, id);
   const proto = req.socket.encrypted ? "https" : "http";
   headers["x-forwarded-for"] = clientIp(req);
   headers["x-forwarded-proto"] = proto;
@@ -6256,10 +6464,10 @@ async function handleApi(req, res, url) {
       let label;
       if (action === "install" || action === "update") {
         if (action === "update" && !addonInstalled(d, id)) return send(res, 400, { error: "Aplikasi belum terpasang." });
-        steps = a.kind === "aplikasi" ? phpInstallSteps(id, req, { update: action === "update" }) : sysSteps(id, action);
+        steps = a.kind === "aplikasi" ? appSteps(id, action, req) : sysSteps(id, action);
         label = action === "install" ? "dipasang" : "diperbarui";
       } else if (action === "remove") {
-        steps = a.kind === "aplikasi" ? phpRemoveSteps(id, !!body.purge) : sysSteps(id, "remove", !!body.purge);
+        steps = a.kind === "aplikasi" ? appSteps(id, "remove", req, !!body.purge) : sysSteps(id, "remove", !!body.purge);
         label = "dilepas";
       } else return send(res, 405, { error: "Pakai GET untuk pemeriksaan." });
       const job = { id: crypto.randomBytes(6).toString("hex"), addon: id, action, title: `Aplikasi ${a.name} ${label}`, log: [], steps: [], pct: 0, req, created: Date.now() };
@@ -7090,13 +7298,13 @@ async function appHandler(req, res) {
         res.writeHead(302, { Location: main.replace(/\/$/, "") + "/?next=" + encodeURIComponent(`${req.socket.encrypted ? "https" : "http"}://${req.headers.host}${req.url}`), "Cache-Control": "no-store" });
         return res.end();
       }
-      return proxyRequest(req, res, hp.port, "", ok ? "admin" : "");
+      return proxyRequest(req, res, hp.port, "", ok ? "admin" : "", hp.id);
     }
     const ap = proxyPathTarget(url.pathname);
     if (ap) {
       const ok = authed(req);
       if (appGateOn(ap.id) && !ok && !appPublic(ap.id, url.pathname.slice(ap.path.length) || "/")) return appLoginRedirect(req, res, req.url);
-      return proxyRequest(req, res, ap.port, ap.path, ok ? "admin" : "");
+      return proxyRequest(req, res, ap.port, ap.path, ok ? "admin" : "", ap.id);
     }
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
     if (url.pathname === "/" || url.pathname === "/index.html") {

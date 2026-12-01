@@ -50,6 +50,10 @@ Diletakkan di akar repo aplikasi. Panel membacanya dari folder aplikasi yang ter
 
 Aplikasi **tanpa** manifest, atau dengan `panelLogin` bukan `true`, diteruskan panel apa adanya (perilaku lama).
 
+Untuk aplikasi yang tidak bisa membaca header login (misalnya UI GenieACS di ACS-Pro), isi `"login": "genieacs-jwt"`: panel menyisipkan cookie login GenieACS (`genieacs-ui-jwt`, ditandatangani dengan `GENIEACS_UI_JWT_SECRET` dari `/opt/genieacs/genieacs.env`) untuk akun admin GenieACS.
+
+Aplikasi yang butuh pemasangan sistem sendiri (paket apt, database) mengisi `"install": "install.sh --addon"`; panel menjalankan perintah itu sebagai langkah pemasangan.
+
 Path di `public` cocok untuk path itu sendiri dan semua di bawahnya: `"/portal"` mencakup `/portal` dan `/portal/123`, tetapi bukan `/portalku`.
 
 ## 3. Alamat di bawah prefix
