@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.6";
+const VERSION = "0.4.7";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -860,6 +860,7 @@ function mtCleanup(tag, wg) {
     `:do { /interface l2tp-client remove [find comment=$c] } on-error={}`,
     wg ? `/interface wireguard remove [find comment=$c]` : mtSafe(`/interface wireguard remove [find comment="${tag}"]`),
     mtSafe(`/zerotier interface remove [find comment="${tag}"]`),
+    `/ip address remove [find comment=$c]`,
     `/ip route remove [find comment=$c]`,
     `/ip firewall nat remove [find comment=$c]`,
     `/ip firewall filter remove [find comment=$c]`,
@@ -890,7 +891,9 @@ function mtWrap(s, st, label, body, iface, gw) {
     `:if ($err != "") do={ :put ("GAGAL: ${V.text} / ${V.vpn.text} bentrok dengan " . $err); :log error ("${st.brand} GAGAL: bentrok dengan " . $err) } else={`,
     ...mtCleanup(mtTag(s), isWg(s)),
     ...body,
-    `/ip route add dst-address=${V.blockText} gateway=${gw || iface} comment=$c`,
+    // WireGuard: alamat VPN memakai prefix blok, jadi route ke blok dibuat otomatis (DAC).
+    // L2TP (alamat /32) dan ZeroTier (lewat gateway) tetap butuh route static.
+    ...(isWg(s) ? [] : [`/ip route add dst-address=${V.blockText} gateway=${gw || iface} comment=$c`]),
     ...(nm
       ? [
           `/ip firewall nat add chain=srcnat src-address=${s.realSubnet} out-interface=${iface} action=netmap to-addresses=${s.virtualSubnet} comment=$c`,
@@ -933,7 +936,7 @@ function mikrotikScriptWg(s, st) {
   return mtWrap(s, st, "WireGuard", [
     `/interface wireguard add name=${WG_IFACE_MT} private-key="${s.wgPriv || "KUNCI_ROUTER"}" mtu=1420 comment=$c`,
     `/interface wireguard peers add interface=${WG_IFACE_MT} public-key="${w.pub || "KUNCI_VPS"}" endpoint-address=${ep} endpoint-port=${w.port || 51820} allowed-address=${st.virt.blockText} persistent-keepalive=25s comment=$c`,
-    `/ip address add address=${s.wgIp || s.tunnelIp}/${st.tun.cidr.prefix} interface=${WG_IFACE_MT} comment=$c`,
+    `/ip address add address=${s.wgIp || s.tunnelIp}/${st.virt.block.prefix} interface=${WG_IFACE_MT} comment=$c`,
   ], WG_IFACE_MT);
 }
 function mikrotikScript(s, st) {

@@ -2,6 +2,12 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.7
+- Router WireGuard: alamat VPN memakai ukuran blok (misalnya 10.20.255.10/16), route ke blok dibuat otomatis oleh RouterOS (dinamis), tanpa route static
+- Router L2TP dan ZeroTier tetap memakai satu route static berkomentar
+- Script MikroTik ikut menghapus alamat IP berkomentar router itu sebelum memasang ulang
+- Router WireGuard yang sudah terpasang tetap berjalan; pasang ulang script bila ingin memakai route otomatis
+
 ## 0.4.6
 - Perbaikan: script MikroTik gagal di RouterOS 7 dengan pesan "expected end of command" pada baris hapus interface, sehingga sisa script berjalan tanpa komentar
 - Interface VPN lama dihapus per menu (l2tp-client, wireguard, zerotier); router tanpa menu wireguard/zerotier tetap aman
