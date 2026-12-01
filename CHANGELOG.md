@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.6
+- Perbaikan: script MikroTik gagal di RouterOS 7 dengan pesan "expected end of command" pada baris hapus interface, sehingga sisa script berjalan tanpa komentar
+- Interface VPN lama dihapus per menu (l2tp-client, wireguard, zerotier); router tanpa menu wireguard/zerotier tetap aman
+- Script hapus router ikut diperbaiki
+
 ## 0.4.5
 - Setiap router memakai satu komentar sendiri di MikroTik: gerbangku-<nama router>, misalnya gerbangku-nangahale
 - Hapus persis komentar router itu: /interface, route, NAT, dan firewall masing-masing satu baris, tanpa memilih jenis VPN

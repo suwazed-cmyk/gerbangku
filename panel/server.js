@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.5";
+const VERSION = "0.4.6";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -843,11 +843,23 @@ const mtSafe = (cmd) => `:do { :local f [:parse "${mtq(cmd)}"]; $f } on-error={}
 function mtTag(site) {
   return "gerbangku-" + String(site.username || site.id || "router").replace(/^(gbk|acs)-/, "");
 }
+// Hapus interface VPN per menu. "/interface remove [find comment=...]" ditolak parser RouterOS 7
+// ("expected end of command") dan membatalkan seluruh blok script. Menu wireguard (tidak ada di v6)
+// dan zerotier (paket opsional) lewat :parse agar router tanpa menu itu tidak gagal.
+function mtIfaceRemove(q, direct) {
+  return [
+    `:do { /interface l2tp-client remove [find ${q}] } on-error={}`,
+    direct ? `/interface wireguard remove [find ${q}]` : mtSafe(`/interface wireguard remove [find ${q}]`),
+    mtSafe(`/zerotier interface remove [find ${q}]`),
+  ];
+}
 // Hapus pengaturan router ini sebelumnya ($c = komentar router ini). Peer WireGuard ada di menu sendiri.
 function mtCleanup(tag, wg) {
   return [
     wg ? `/interface wireguard peers remove [find comment=$c]` : mtSafe(`/interface wireguard peers remove [find comment="${tag}"]`),
-    `/interface remove [find comment=$c]`,
+    `:do { /interface l2tp-client remove [find comment=$c] } on-error={}`,
+    wg ? `/interface wireguard remove [find comment=$c]` : mtSafe(`/interface wireguard remove [find comment="${tag}"]`),
+    mtSafe(`/zerotier interface remove [find comment="${tag}"]`),
     `/ip route remove [find comment=$c]`,
     `/ip firewall nat remove [find comment=$c]`,
     `/ip firewall filter remove [find comment=$c]`,
@@ -942,8 +954,9 @@ function mikrotikRemoveScript(st, site) {
     `:local c "${tag}"`,
     ...mtCleanup(tag, false),
     `# Sisa versi lama`,
-    `:foreach n in={"l2tp-acs";"wg-acs";"zt-acs"} do={ :do { /interface remove [find name=$n] } on-error={} }`,
-    `:foreach o in={${old.map((x) => `"${x}"`).join(";")}} do={ :do { /interface remove [find comment=$o]; /ip route remove [find comment=$o]; /ip firewall nat remove [find comment=$o]; /ip firewall filter remove [find comment=$o]; /ip firewall nat remove [find comment~("^" . $o . " - ")]; /ip firewall filter remove [find comment~("^" . $o . " - ")] } on-error={} }`,
+    ...["l2tp-acs", "wg-acs", "zt-acs"].flatMap((n) => mtIfaceRemove(`name="${mtq(n)}"`)),
+    ...old.flatMap((o) => mtIfaceRemove(`comment="${mtq(o)}"`)),
+    `:foreach o in={${old.map((x) => `"${mtq(x)}"`).join(";")}} do={ :do { /ip route remove [find comment=$o]; /ip firewall nat remove [find comment=$o]; /ip firewall filter remove [find comment=$o]; /ip firewall nat remove [find comment~("^" . $o . " - ")]; /ip firewall filter remove [find comment~("^" . $o . " - ")] } on-error={} }`,
     `:put "Pengaturan ${st.brand} untuk ${site.name} sudah dihapus."`,
     `}`,
   ].join("\n");
