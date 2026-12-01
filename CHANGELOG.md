@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.21
+- Port forwarding bisa diubah (ikon pensil): protokol, port, tujuan, dan "Hanya dari IP" tanpa hapus-buat ulang; port publik tetap sama bila tidak diganti
+
 ## 0.4.20
 - Lisensi berganti ke Lisensi Gerbangku 1.0: gratis dipakai siapa pun (termasuk untuk usaha sendiri), tidak boleh dijual atau dijadikan layanan berbayar tanpa izin
 

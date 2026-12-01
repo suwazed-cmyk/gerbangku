@@ -1505,6 +1505,8 @@ Object.assign(I18N.en, {
   "Semua beres. MikroTik bisa diremote lewat VPN.": "All good. The MikroTik can be reached remotely over the VPN.",
   "Akses antar router": "Access between routers",
   "Anggota WireGuard": "WireGuard members",
+  "Ubah port forwarding": "Edit port forward",
+  "Port forwarding diubah": "Port forward updated",
   "Protokol": "Protocol",
   "Hanya dari IP": "Only from IP",
   "Semua IP": "Any IP",
@@ -2399,16 +2401,17 @@ function tabRemote(b, x) {
           const meta = [f.proto === "udp" ? "UDP" : f.proto === "both" ? "TCP + UDP" : "", f.allowFrom ? `hanya dari ${f.allowFrom}` : ""].filter(Boolean).join(" · ");
           return `<tr><td><b style="font-weight:550">${esc(f.label)}</b>${meta ? `<div class="muted zt-small">${esc(meta)}</div>` : ""}</td><td>${addr}</td>
           <td class="hide-sm muted mono">${f.target === "router" ? "MikroTik" : esc(f.lanIp)}:${f.targetPort}</td>
-          <td class="r"><button class="btn sm ghost del-ic" data-act="delfwd" data-fid="${f.id}" title="Hapus" aria-label="Hapus">${ic("trash")}</button></td></tr>`;
+          <td class="r" style="white-space:nowrap"><button class="btn sm ghost" data-act="editfwd" data-fid="${f.id}" title="Ubah" aria-label="Ubah">${ic("edit")}</button><button class="btn sm ghost del-ic" data-act="delfwd" data-fid="${f.id}" title="Hapus" aria-label="Hapus">${ic("trash")}</button></td></tr>`;
         }).join("")}
       </tbody></table>`
       : `<div class="empty"><h3>Belum ada port forwarding</h3><p>Tambahkan Winbox atau web untuk me-remote router ini lewat ${esc(STATE.settings.publicIp || "VPS")}.</p></div>`}
     </div>
     <p class="help" style="margin-top:12px">Alamat layanan web bisa diklik untuk langsung membuka halamannya. Untuk Winbox, isi <b>Connect To</b> dengan alamat lengkap dengan port. Port ini terbuka ke internet, jadi pastikan password perangkat kuat.</p>`;
 }
-function fwdForm(x) {
+function fwdForm(x, fid) {
   const P = STATE.settings.presets || {};
-  modal("Tambah port forwarding", `
+  const E = fid ? (x.forwards || []).find((f) => f.id === fid) : null;
+  modal(E ? "Ubah port forwarding" : "Tambah port forwarding", `
     <label for="wSvc">Layanan</label>
     <select id="wSvc">${Object.entries(P).map(([k, p]) => `<option value="${k}">${esc(p.label)}${p.port ? ` (port ${p.port})` : ""}</option>`).join("")}</select>
     <label>Tujuan</label>
@@ -2433,13 +2436,20 @@ function fwdForm(x) {
   };
   const syncT = () => $("#wLanBox").classList.toggle("hidden", document.querySelector("input[name=wTgt]:checked").value !== "lan");
   $("#wSvc").onchange = sync; document.querySelectorAll("input[name=wTgt]").forEach((r) => (r.onchange = syncT)); sync();
+  if (E) {
+    // Isi form dengan data lama; port publik dipertahankan bila dikosongkan
+    $("#wSvc").value = P[E.service] ? E.service : "custom"; sync();
+    const tg = document.querySelector(`input[name=wTgt][value=${E.target}]`); if (tg) tg.checked = true; syncT();
+    $("#wLan").value = E.lanIp || ""; $("#wLabel").value = E.service === "custom" ? E.label : "";
+    $("#wPort").value = E.targetPort; $("#wPub").value = E.publicPort; $("#wProto").value = E.proto || "tcp"; $("#wFrom").value = E.allowFrom || "";
+  }
   $("#wSave").onclick = async () => {
     $("#wErr").textContent = ""; busyBtn($("#wSave"), true);
     try {
-      await api(`/api/sites/${x.id}/forwards`, { method: "POST", body: { service: $("#wSvc").value, proto: $("#wProto").value, allowFrom: $("#wFrom").value, target: document.querySelector("input[name=wTgt]:checked").value, lanIp: $("#wLan").value, targetPort: $("#wPort").value, publicPort: $("#wPub").value, label: $("#wLabel").value } });
+      await api(`/api/sites/${x.id}/forwards${E ? "/" + E.id : ""}`, { method: E ? "PUT" : "POST", body: { service: $("#wSvc").value, proto: $("#wProto").value, allowFrom: $("#wFrom").value, target: document.querySelector("input[name=wTgt]:checked").value, lanIp: $("#wLan").value, targetPort: $("#wPort").value, publicPort: $("#wPub").value, label: $("#wLabel").value } });
       await load(); route();
-      const nx = site(x.id), f = nx.forwards[nx.forwards.length - 1];
-      doneDialog("Port forwarding ditambahkan", f ? `Alamat: <b class="mono">${esc(f.remote)}</b>` : "", "ok", false);
+      const nx = site(x.id), f = E ? nx.forwards.find((y) => y.id === E.id) : nx.forwards[nx.forwards.length - 1];
+      doneDialog(E ? "Port forwarding diubah" : "Port forwarding ditambahkan", f ? `Alamat: <b class="mono">${esc(f.remote)}</b>` : "", "ok", false);
     } catch (e) { $("#wErr").textContent = e.message; busyBtn($("#wSave"), false); }
   };
 }
@@ -4787,6 +4797,7 @@ document.addEventListener("click", async (e) => {
   else if (act === "showpw") { const x = site(cur); const el = $("#pwv"); el.textContent = el.textContent.startsWith("•") ? x.password : "••••••••••••"; }
   else if (act === "addfwd") fwdForm(site(cur));
   else if (act === "delfwd") openDelFwd(cur, a.dataset.fid);
+  else if (act === "editfwd") fwdForm(site(cur), a.dataset.fid);
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeModal(); document.querySelectorAll(".menu-list").forEach((m) => m.classList.add("hidden")); } });
 

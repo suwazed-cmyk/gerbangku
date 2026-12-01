@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.20";
+const VERSION = "0.4.21";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -1076,7 +1076,7 @@ function usedPublicPorts(d, exceptFwdId) {
     }
   return used;
 }
-function validateForward(d, site, b) {
+function validateForward(d, site, b, existing) {
   const service = SERVICE_PRESETS[b.service] ? b.service : "custom";
   const preset = SERVICE_PRESETS[service];
   const proto = ["tcp", "udp", "both"].includes(b.proto) ? b.proto : preset.proto;
@@ -1093,11 +1093,13 @@ function validateForward(d, site, b) {
     if (!inSubnet(lanIp, real))
       return { error: `IP perangkat harus di dalam subnet LAN router ini (${site.realSubnet}).` };
   }
-  const used = usedPublicPorts(d);
+  const used = usedPublicPorts(d, existing && existing.id);
   const protos = proto === "both" ? ["tcp", "udp"] : [proto];
   const free = (port) => !RESERVED_PORTS.has(port) && !gwInRange(d, port) && protos.every((p) => !used.has(p + ":" + port));
   let publicPort;
-  if (b.publicPort === undefined || b.publicPort === null || String(b.publicPort).trim() === "") {
+  if ((b.publicPort === undefined || b.publicPort === null || String(b.publicPort).trim() === "") && existing && free(existing.publicPort)) {
+    publicPort = existing.publicPort; // diubah tanpa isi port publik: port lama dipertahankan
+  } else if (b.publicPort === undefined || b.publicPort === null || String(b.publicPort).trim() === "") {
     publicPort = FWD_AUTO_START;
     while (publicPort <= 65535 && !free(publicPort)) publicPort++;
     if (publicPort > 65535) return { error: "Port publik penuh." };
@@ -1112,7 +1114,7 @@ function validateForward(d, site, b) {
     }
   }
   const dupe = (site.forwards || []).find(
-    (f) => f.target === target && (f.lanIp || "") === lanIp && f.targetPort === targetPort && fwdProtos(f).some((p) => protos.includes(p)),
+    (f) => f !== existing && f.target === target && (f.lanIp || "") === lanIp && f.targetPort === targetPort && fwdProtos(f).some((p) => protos.includes(p)),
   );
   if (dupe) return { error: `Tujuan ini sudah punya port forwarding (${dupe.label}, port publik ${dupe.publicPort}).` };
   // Hanya dari IP/jaringan tertentu (opsional), misalnya server pemantau SNMP
@@ -1125,7 +1127,7 @@ function validateForward(d, site, b) {
   if (service === "custom" && !String(b.label || "").trim()) label = `Port ${targetPort}`;
   return {
     fwd: {
-      id: crypto.randomBytes(4).toString("hex"),
+      id: existing ? existing.id : crypto.randomBytes(4).toString("hex"),
       service,
       label,
       proto,
@@ -6611,6 +6613,18 @@ async function handleApi(req, res, url) {
       site.forwards.push(r.fwd);
       saveData(d);
       logActivity(req, "Remote ditambah", `${site.name}: ${r.fwd.label} · port publik ${r.fwd.publicPort} → ${fwdTarget(site, r.fwd)}:${r.fwd.targetPort}`);
+      await applyAll(d);
+      return send(res, 200, { ok: true });
+    }
+    if (mf[3] && method === "PUT") {
+      const i = site.forwards.findIndex((x) => x.id === mf[3]);
+      if (i < 0) return send(res, 404, { error: "Port forwarding tidak ditemukan." });
+      const old = site.forwards[i];
+      const r = validateForward(d, site, body, old);
+      if (r.error) return send(res, 400, { error: r.error });
+      site.forwards[i] = r.fwd;
+      saveData(d);
+      logActivity(req, "Remote diubah", `${site.name}: ${r.fwd.label} · port publik ${r.fwd.publicPort} → ${fwdTarget(site, r.fwd)}:${r.fwd.targetPort}${r.fwd.allowFrom ? " · hanya dari " + r.fwd.allowFrom : ""}`);
       await applyAll(d);
       return send(res, 200, { ok: true });
     }
