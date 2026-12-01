@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.14
+- Halaman WireGuard didesain ulang seperti halaman L2TP: ringkasan angka di atas, satu kartu server, lalu tabel anggota
+- Tombol Pengaturan, Muat ulang, dan Tambah di kanan atas; kartu firewall dan tombol terpisah digabung ke kartu server
+- Tabel anggota diurutkan: router terputus lebih dulu, lalu tersambung, lalu menunggu
+
 ## 0.4.13
 - Halaman WireGuard: satu tombol Tambah untuk router MikroTik atau perangkat (HP, laptop, PC)
 - Router dan perangkat dalam satu tabel Anggota WireGuard, dengan kolom jenis, IP VPN, dan IP virtual

@@ -1502,6 +1502,15 @@ Object.assign(I18N.en, {
   "Semua beres. MikroTik bisa diremote lewat VPN.": "All good. The MikroTik can be reached remotely over the VPN.",
   "Akses antar router": "Access between routers",
   "Anggota WireGuard": "WireGuard members",
+  "Server WireGuard": "WireGuard server",
+  "Data router": "Router data",
+  "IP perangkat": "Device IPs",
+  "sedang tersambung": "currently connected",
+  "semua tersambung": "all connected",
+  "belum ada": "none yet",
+  "Buka": "Open",
+  "di firewall provider VPS (bila ada). Perangkat hanya untuk remote: lalu lintas ke": "in the VPS provider firewall (if any). Devices are for remote access only: traffic to",
+  "lewat VPS, internetnya tetap lewat jalur sendiri.": "goes through the VPS; their internet stays on its own connection.",
   "Perangkat hanya untuk remote: lalu lintas ke": "Devices are for remote access only: traffic to",
   "Tambah ke WireGuard": "Add to WireGuard",
   "Router MikroTik": "MikroTik router",
@@ -4126,111 +4135,90 @@ async function ztMemberAct(btn, m, cur, b) {
 function viewWireguard(v) {
   crumb([["WireGuard"]]);
   v.innerHTML = `
-    <div class="ph"><div><h1>WireGuard</h1><p id="wgSub">Jalur VPN UDP yang ringan untuk router RouterOS v7.</p></div>
-      <div class="acts"><button class="btn" id="wgRe">${ic("refresh")}Muat ulang</button><button class="btn pri" id="wgAdd">${ic("plus")}Tambah</button></div></div>
+    <div class="ph"><div><h1>WireGuard</h1></div>
+      <div class="acts"><button class="btn" id="wgRe" title="Muat ulang">${ic("refresh")}</button><button class="btn" id="wgSet">${ic("sliders")}Pengaturan</button><button class="btn pri" id="wgAdd">${ic("plus")}Tambah</button></div></div>
     <div id="wgBody"></div>`;
-  $("#wgAdd").onclick = wgAddChoice;
   const b = $("#wgBody");
+  $("#wgAdd").onclick = wgAddChoice;
   $("#wgRe").onclick = () => { busyBtn($("#wgRe"), true); setWireguard(b).finally(() => busyBtn($("#wgRe"), false)); };
   setWireguard(b);
 }
 let WGPOLL = null;
-async function setWireguard(b) {
-  if (!b.innerHTML) b.innerHTML = `<div class="card"><div class="empty"><span class="spin"></span><p style="margin-top:10px">Membaca WireGuard…</p></div></div>`;
-  let w;
-  try { w = await api("/api/wg"); } catch (e) { b.innerHTML = `<div class="note bad">${ic("alert")}<div><b>Gagal membaca WireGuard</b>${esc(e.message)}</div></div>`; return; }
-  if (!location.hash.startsWith("#/wireguard")) return;
-  const sub = $("#wgSub");
-  if (sub) sub.innerHTML = `<span class="zt-node"><span class="dot ${w.up ? "ok" : "bad"}"></span>Interface <b class="mono">${esc(w.iface)}</b> · ${esc(w.version || "wireguard-tools")} · ${w.up ? "menyala" : "mati"}</span>`;
-  const S = w.sites, on = S.filter((x) => x.online).length;
-  const fb = (n) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1).replace(".", ",") + " GB" : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1).replace(".", ",") + " MB" : Math.round(n / 1024) + " KB");
-  const stale = S.filter((x) => x.stale);
-  b.innerHTML = `
-    ${!w.up ? `<div class="note bad">${ic("alert")}<div><b>Interface ${esc(w.iface)} tidak menyala</b>Router WireGuard tidak bisa tersambung. Coba <code>systemctl restart wg-quick@${esc(w.iface)}</code>, atau buka Aplikasi → WireGuard → Periksa.</div></div>` : ""}
-    ${stale.length ? `<div class="note warn">${ic("alert")}<div><b>${stale.length} router perlu pasang ulang script</b>${stale.map((x) => `<a href="#/router/${esc(x.id)}/script">${esc(x.name)}</a>`).join(", ")}. Port, rentang, atau kunci berubah; salin script terbaru ke MikroTik.</div></div>` : ""}
-    <div class="zt-top">
-      <div class="zt-main">
-        <div class="card">
-          <div class="ch"><h2>Server WireGuard di VPS</h2>${w.up ? `<span class="pill ok">Menyala</span>` : `<span class="pill bad">Mati</span>`}</div>
-          <div class="zt-cur">
-            <div class="zt-hrow"><span class="zt-hl">Endpoint</span><span class="zt-hv"><span class="zt-idbox"><span class="zt-nwid mono" style="font-size:15px">${esc(w.endpoint)}</span><button class="zt-ib" data-copy="${esc(w.endpoint)}" data-msg="Endpoint tersalin" title="Salin endpoint">${ic("copy")}</button></span></span></div>
-            <div class="zt-hrow"><span class="zt-hl">Public key VPS</span><span class="zt-hv"><span class="mono wg-key">${esc(w.pub)}</span><button class="zt-ib" data-copy="${esc(w.pub)}" data-msg="Public key tersalin" title="Salin public key">${ic("copy")}</button></span></div>
-            <div class="zt-hmeta"><span class="pill info">UDP ${esc(w.port)}</span><span class="muted">interface <span class="mono">${esc(w.iface)}</span></span></div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="ch"><h2>Konfigurasi &amp; kesehatan</h2><span class="muted zt-small">diperbarui tiap menit</span></div>
-          <div class="zt-health">
-            <div class="zt-hc"><span>Jaringan VPN</span><b class="mono">${esc(w.subnet)}</b><small>Sama dengan L2TP; IP router = IP VPN router</small></div>
-            <div class="zt-hc"><span>IP VPS (gateway)</span><b class="mono">${esc(w.vpsIp)}</b><small>${S.length} router memakai jalur ini</small></div>
-            <div class="zt-hc"><span>Router tersambung</span><b>${on} <em>dari ${S.length}</em></b><div class="zt-bar"><i style="width:${S.length ? Math.round((on / S.length) * 100) : 0}%"></i></div></div>
-            <div class="zt-hc"><span>Data total</span><b>${fb(S.reduce((a, x) => a + x.rx, 0))}</b><small>diterima · ${fb(S.reduce((a, x) => a + x.tx, 0))} dikirim</small></div>
-          </div>
-        </div>
-      </div>
-      <div class="zt-side">
-        <div class="card"><div class="ch"><h2>Firewall provider</h2><span class="zt-tip" title="Panel sudah membuka port ini di firewall VPS (iptables/UFW).">${ic("info")}</span></div>
-          <div class="cb" style="padding-top:12px">
-            <p class="muted" style="font-size:13px;line-height:1.55">Buka port berikut di firewall/security group provider VPS (bila ada), supaya MikroTik bisa tersambung:</p>
-            <div class="wg-port"><span class="mono">UDP ${esc(w.port)}</span>${copyBtn(String(w.port), "Port tersalin")}</div>
-          </div></div>
-        <div class="card zt-actc">
-          <button class="btn pri" id="wgSet">${ic("sliders")}Pengaturan WireGuard</button>
-          <a class="btn" href="#/addon">${ic("puzzle")}Periksa di Aplikasi</a>
-        </div>
-      </div>
-    </div>
-    <div class="card" id="wgMem"><div class="ch"><h2>Anggota WireGuard</h2></div><div class="cb muted">Memuat…</div></div>
-    <p class="help" style="margin-top:12px">Router dianggap tersambung bila handshake terakhir kurang dari 3 menit. Script memakai <code>persistent-keepalive</code> 25 detik, jadi tetap tersambung walau MikroTik di belakang NAT.</p>`;
-  paintIcons(b);
-  b.querySelectorAll("tr[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("a,button")) location.hash = tr.dataset.go; }));
-  $("#wgSet").onclick = () => wgSettingsDialog(w, b);
-  clearInterval(WGPOLL);
-  wgMembers(w);
-}
-// Anggota WireGuard: router dan perangkat (HP/laptop/PC) dalam satu tabel.
-// Perangkat hanya untuk remote (split tunnel) dan bisa membuka semua router.
 let WG_LAST = null;
-async function wgMembers(w) {
-  if (w) WG_LAST = w;
-  w = WG_LAST;
-  const el = $("#wgMem"); if (!el || !w) return;
-  let r;
-  try { r = await api("/api/wg/devices"); } catch (e) { el.innerHTML = `<div class="ch"><h2>Anggota WireGuard</h2></div><div class="cb"><div class="note bad">${ic("alert")}<div>${esc(e.message)}</div></div></div>`; return; }
-  if (!$("#wgMem")) return;
+const wgBytes = (n) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1).replace(".", ",") + " GB" : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1).replace(".", ",") + " MB" : Math.round(n / 1024) + " KB");
+async function setWireguard(b) {
+  b = b || $("#wgBody"); if (!b) return;
+  if (!b.innerHTML) b.innerHTML = `<div class="card"><div class="empty"><span class="spin"></span><p style="margin-top:10px">Membaca WireGuard…</p></div></div>`;
+  let w, r;
+  try { [w, r] = await Promise.all([api("/api/wg"), api("/api/wg/devices")]); }
+  catch (e) { b.innerHTML = `<div class="note bad">${ic("alert")}<div><b>Gagal membaca WireGuard</b>${esc(e.message)}</div></div>`; return; }
+  if (!location.hash.startsWith("#/wireguard")) return;
+  WG_LAST = w;
   const S = w.sites, L = r.list;
+  const on = S.filter((x) => x.online).length, wait = S.filter((x) => !x.installed && !x.online).length, off = S.length - on - wait;
+  const devOn = L.filter((x) => x.online).length;
+  const stale = S.filter((x) => x.stale), devStale = L.filter((x) => x.stale).length;
+  const rx = S.reduce((a, x) => a + x.rx, 0), tx = S.reduce((a, x) => a + x.tx, 0);
+  const order = (x) => (x.online ? 1 : x.installed ? 0 : 2);
   const hs = (x) => (x.handshake ? esc(ztAgo(x.handshake)) : '<span class="muted">belum pernah</span>');
-  const rows = S.map((x) => {
+  const rows = [...S].sort((a, c) => order(a) - order(c) || a.name.localeCompare(c.name, "id")).map((x) => {
     const nm = (site(x.id) || {}).netmap !== false;
-    return `<tr class="click" data-go="#/router/${esc(x.id)}"><td><div class="zt-dev"><span class="zt-av router">${ic("router")}</span><div style="min-width:0"><div class="zt-nm">${esc(x.name)}${x.stale ? ' <span class="tag gray">pasang ulang script</span>' : ""}</div><div class="muted zt-small mono">${esc(x.endpoint || "—")}</div></div></div></td>
-      <td>${nm ? "Router · NETMAP" : "Router"}</td>
+    return `<tr class="click" data-go="#/router/${esc(x.id)}"><td><div class="zt-dev"><span class="zt-av router">${ic("router")}</span><div style="min-width:0"><div class="zt-nm">${esc(x.name)}${x.stale ? ' <span class="tag gray">pasang ulang script</span>' : ""}</div><div class="muted zt-small">${nm ? "Router · NETMAP" : "Router"}</div></div></div></td>
       <td class="mono">${esc(x.wgIp || "—")}</td>
       <td class="hide-sm mono">${nm ? esc(x.virtualSubnet) : "—"}</td>
-      <td class="hide-sm">${hs(x)}</td>
+      <td class="hide-md">${hs(x)}</td>
+      <td class="hide-md muted">${x.handshake ? `↓ ${wgBytes(x.rx)} · ↑ ${wgBytes(x.tx)}` : "—"}</td>
       <td>${x.online ? `<span class="pill ok">Tersambung</span>` : x.installed ? `<span class="pill bad">Terputus</span>` : `<span class="pill wait">Menunggu</span>`}</td>
       <td class="r"><a class="btn sm" href="#/router/${esc(x.id)}/script">${ic("code")}Script</a></td></tr>`;
-  }).concat(L.map((x) => `<tr class="click" data-dev="${esc(x.id)}"><td><div class="zt-dev"><span class="zt-av">${ic("qr")}</span><div style="min-width:0"><div class="zt-nm">${esc(x.name)}${x.stale ? ' <span class="tag gray">scan ulang</span>' : ""}</div><div class="muted zt-small mono">${esc(x.endpoint || "—")}</div></div></div></td>
-      <td>Perangkat</td>
+  }).concat([...L].sort((a, c) => (c.online ? 1 : 0) - (a.online ? 1 : 0) || a.name.localeCompare(c.name, "id")).map((x) => `<tr class="click" data-dev="${esc(x.id)}"><td><div class="zt-dev"><span class="zt-av">${ic("qr")}</span><div style="min-width:0"><div class="zt-nm">${esc(x.name)}${x.stale ? ' <span class="tag gray">scan ulang</span>' : ""}</div><div class="muted zt-small">Perangkat</div></div></div></td>
       <td class="mono">${esc(x.ip)}</td>
       <td class="hide-sm">—</td>
-      <td class="hide-sm">${hs(x)}</td>
+      <td class="hide-md">${hs(x)}</td>
+      <td class="hide-md muted">${x.handshake ? `↓ ${wgBytes(x.rx || 0)} · ↑ ${wgBytes(x.tx || 0)}` : "—"}</td>
       <td>${x.online ? `<span class="pill ok">Tersambung</span>` : `<span class="pill wait">Tidak aktif</span>`}</td>
       <td class="r" style="white-space:nowrap"><button class="btn sm" data-devqr="${esc(x.id)}">${ic("qr")}QR</button> <button class="btn sm" data-devdl="${esc(x.id)}" title="Unduh .conf">${ic("dl")}.conf</button></td></tr>`));
-  const devStale = L.filter((x) => x.stale).length;
-  el.innerHTML = `<div class="ch"><h2>Anggota WireGuard</h2><span class="muted" style="font-size:12.5px">${S.length} router · ${L.length} perangkat</span></div>
-    ${devStale ? `<div class="note warn" style="margin:12px 16px 0">${ic("alert")}<div><b>${devStale} perangkat perlu scan QR ulang</b>Port, jaringan VPN, atau rentang IP virtual berubah. Klik QR di baris perangkatnya lalu scan ulang.</div></div>` : ""}
-    ${rows.length ? `<div class="zt-tw"><table class="t"><thead><tr><th>Nama</th><th>Jenis</th><th>IP VPN</th><th class="hide-sm">IP virtual</th><th class="hide-sm">Handshake</th><th>Status</th><th class="r"></th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`
-      : `<div class="empty"><div class="big">${ic("bolt")}</div><h3>Belum ada anggota</h3><p>Tambah router MikroTik, atau perangkat (HP, laptop, PC) untuk remote semua router.</p><button class="btn pri" style="margin-top:12px" id="wgAdd2">${ic("plus")}Tambah</button></div>`}
-    <p class="help" style="margin:0 16px 14px">Perangkat hanya untuk remote: lalu lintas ke ${r.allowed.map((a) => `<span class="mono">${esc(a)}</span>`).join(", ")} lewat VPS, internet perangkat tetap lewat jalurnya sendiri. IP perangkat ${esc(r.range)} (${r.slots} slot).</p>`;
-  paintIcons(el);
+  b.innerHTML = `
+    ${!w.up ? `<div class="note bad">${ic("alert")}<div><b>Interface ${esc(w.iface)} tidak menyala</b>Router WireGuard tidak bisa tersambung. Coba <code>systemctl restart wg-quick@${esc(w.iface)}</code>, atau buka <a href="#/addon">Aplikasi → WireGuard → Periksa</a>.</div></div>` : ""}
+    ${stale.length ? `<div class="note warn">${ic("alert")}<div><b>${stale.length} router perlu pasang ulang script</b>${stale.map((x) => `<a href="#/router/${esc(x.id)}/script">${esc(x.name)}</a>`).join(", ")}. Port, rentang, atau kunci berubah.</div></div>` : ""}
+    ${devStale ? `<div class="note warn">${ic("alert")}<div><b>${devStale} perangkat perlu scan QR ulang</b>Port, jaringan VPN, atau rentang IP virtual berubah. Klik QR di baris perangkatnya.</div></div>` : ""}
+    <div class="kpis">
+      <div class="kpi"><span><i class="kico blue">${ic("router")}</i>Router</span><b>${on} <em class="muted" style="font-size:14px;font-style:normal;font-weight:500">/ ${S.length}</em></b><small>${off ? `<span style="color:var(--bad)">${off} terputus</span>` : wait ? `${wait} menunggu pemasangan` : S.length ? "semua tersambung" : "belum ada"}</small></div>
+      <div class="kpi"><span><i class="kico green">${ic("qr")}</i>Perangkat</span><b>${devOn} <em class="muted" style="font-size:14px;font-style:normal;font-weight:500">/ ${L.length}</em></b><small>${L.length ? "sedang tersambung" : "belum ada"}</small></div>
+      <div class="kpi"><span><i class="kico amber">${ic("pulse")}</i>Data router</span><b>${wgBytes(rx + tx)}</b><small>↓ ${wgBytes(rx)} · ↑ ${wgBytes(tx)}</small></div>
+      <div class="kpi"><span><i class="kico ${w.up ? "green" : "red"}">${ic(w.up ? "check" : "x")}</i>Server</span><b>${w.up ? "Menyala" : "Mati"}</b><small class="mono">${esc(w.iface)} · UDP ${esc(w.port)}</small></div>
+    </div>
+    <div class="card">
+      <div class="ch"><h2>Server WireGuard</h2><span class="muted zt-small">${esc(w.version || "wireguard-tools")}</span></div>
+      <div class="l2-grid">
+        <div class="zt-cur">
+          <div class="zt-hrow"><span class="zt-hl">Endpoint</span><span class="zt-hv"><b class="mono">${esc(w.endpoint)}</b>${copyBtn(w.endpoint, "Endpoint tersalin")}</span></div>
+          <div class="zt-hrow"><span class="zt-hl">Public key</span><span class="zt-hv"><b class="mono wg-key">${esc(w.pub)}</b>${copyBtn(w.pub, "Public key tersalin")}</span></div>
+          <div class="zt-hrow"><span class="zt-hl">Port</span><span class="zt-hv"><b class="mono">UDP ${esc(w.port)}</b>${copyBtn(String(w.port), "Port tersalin")}</span></div>
+        </div>
+        <div class="zt-cur">
+          <div class="zt-hrow"><span class="zt-hl">Jaringan VPN</span><span class="zt-hv"><b class="mono">${esc(w.subnet)}</b></span></div>
+          <div class="zt-hrow"><span class="zt-hl">IP VPS</span><span class="zt-hv"><b class="mono">${esc(w.vpsIp)}</b></span></div>
+          <div class="zt-hrow"><span class="zt-hl">IP perangkat</span><span class="zt-hv"><b class="mono">${esc(r.range)}</b><span class="muted zt-small">${r.slots} slot</span></span></div>
+        </div>
+      </div>
+      <p class="help" style="margin:0 16px 12px">Buka <b>UDP ${esc(w.port)}</b> di firewall provider VPS (bila ada). Perangkat hanya untuk remote: lalu lintas ke ${r.allowed.map((a) => `<span class="mono">${esc(a)}</span>`).join(", ")} lewat VPS, internetnya tetap lewat jalur sendiri.</p>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <div class="ch"><h2>Anggota WireGuard</h2><span class="muted" style="font-size:12.5px">${S.length} router · ${L.length} perangkat</span></div>
+      ${rows.length ? `<div class="zt-tw"><table class="t"><thead><tr><th>Nama</th><th>IP VPN</th><th class="hide-sm">IP virtual</th><th class="hide-md">Handshake</th><th class="hide-md">Data</th><th>Status</th><th class="r"></th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+        : `<div class="empty"><div class="big">${ic("bolt")}</div><h3>Belum ada anggota</h3><p>Tambah router MikroTik, atau perangkat (HP, laptop, PC) untuk remote semua router.</p><button class="btn pri" style="margin-top:12px" id="wgAdd2">${ic("plus")}Tambah</button></div>`}
+    </div>`;
+  paintIcons(b);
+  $("#wgSet").onclick = () => wgSettingsDialog(w, b);
   if ($("#wgAdd2")) $("#wgAdd2").onclick = wgAddChoice;
-  el.querySelectorAll("tr[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("a,button")) location.hash = tr.dataset.go; }));
-  el.querySelectorAll("tr[data-dev]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("button")) devQr(tr.dataset.dev); }));
-  el.querySelectorAll("[data-devqr]").forEach((b) => (b.onclick = () => devQr(b.dataset.devqr)));
-  el.querySelectorAll("[data-devdl]").forEach((b) => (b.onclick = () => devDownload(b.dataset.devdl)));
+  b.querySelectorAll("tr[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("a,button")) location.hash = tr.dataset.go; }));
+  b.querySelectorAll("tr[data-dev]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("button")) devQr(tr.dataset.dev); }));
+  b.querySelectorAll("[data-devqr]").forEach((x) => (x.onclick = () => devQr(x.dataset.devqr)));
+  b.querySelectorAll("[data-devdl]").forEach((x) => (x.onclick = () => devDownload(x.dataset.devdl)));
+  clearInterval(WGPOLL);
 }
-// Dipakai dialog perangkat setelah tambah/kunci baru/hapus
-function wgDevices() { return wgMembers(); }
+// Dipakai dialog perangkat setelah tambah / kunci baru / hapus
+function wgDevices() { return setWireguard(); }
 // Satu tombol Tambah: pilih router MikroTik atau perangkat
 function wgAddChoice() {
   modal("Tambah ke WireGuard", `
