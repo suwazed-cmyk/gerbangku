@@ -3307,7 +3307,6 @@ function viewL2tp(v) {
           </div>
           <div class="zt-cur">
             <div class="zt-hrow"><span class="zt-hl">IP router</span><span class="zt-hv"><b class="mono">${esc(s.tunnelStatic || "—")}</b><span class="muted zt-small">semua jalur</span></span></div>
-            <div class="zt-hrow"><span class="zt-hl">Pool L2TP manual</span><span class="zt-hv"><b class="mono">${esc(s.tunnelPool || "—")}</b></span></div>
             <div class="zt-hrow"><span class="zt-hl">Terpakai</span><span class="zt-hv"><b>${STATE.sites.length} <span class="muted" style="font-weight:500">dari ${s.tunnelMax || 0} router</span></b></span></div>
             <div class="zt-hrow"><span class="zt-hl">PSK IPsec</span><span class="zt-hv">${s.psk ? `<b class="mono l2-psk" data-psk="${esc(s.psk)}">••••••••••</b><button class="zt-ib" id="l2PskEye" title="Tampilkan PSK" aria-label="Tampilkan PSK">${ic("eye")}</button>${copyBtn(s.psk, "PSK tersalin")}` : `<span class="muted">—</span>`}</span></div>
           </div>

@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.17
+- Kartu Server L2TP lebih ringkas: baris pool L2TP manual disembunyikan
+
 ## 0.4.16
 - Kartu Server L2TP: "Terpakai" menghitung semua router (L2TP, WireGuard, ZeroTier) karena IP router dipakai bersama; label IP router dan pool L2TP manual diperjelas
 
