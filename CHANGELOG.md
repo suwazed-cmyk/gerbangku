@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.23
+- Kartu Server L2TP lebih ringkas: keterangan port firewall provider dihapus
+
 ## 0.4.22
 - Bagian bawah menu panel menampilkan "Copyright © suwazed" (tidak ikut berubah saat nama panel diganti)
 - Lisensi Gerbangku 1.1: tulisan hak cipta di panel tidak boleh dihapus, disembunyikan, atau diubah

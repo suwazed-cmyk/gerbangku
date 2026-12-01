@@ -3342,7 +3342,6 @@ function viewL2tp(v) {
             <div class="zt-hrow"><span class="zt-hl">PSK IPsec</span><span class="zt-hv">${s.psk ? `<b class="mono l2-psk" data-psk="${esc(s.psk)}">••••••••••</b><button class="zt-ib" id="l2PskEye" title="Tampilkan PSK" aria-label="Tampilkan PSK">${ic("eye")}</button>${copyBtn(s.psk, "PSK tersalin")}` : `<span class="muted">—</span>`}</span></div>
           </div>
         </div>
-        <p class="help" style="margin:0 16px 12px">Port yang dibuka di firewall provider: <b>UDP 1701</b>${s.useIpsec ? ", <b>UDP 500</b> dan <b>UDP 4500</b> (IPsec)" : ""}.</p>
       </div>
       <div class="card" style="margin-top:12px">
         <div class="ch"><h2>Router L2TP</h2><span class="muted" style="font-size:12.5px">${R.length} router · ${on} tersambung${off ? ` · <b style="color:var(--bad)">${off} terputus</b>` : ""}</span></div>
