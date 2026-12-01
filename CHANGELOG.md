@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.15
+- WireGuard mendeteksi port UDP yang diblokir firewall provider VPS: bila belum ada paket sampai sama sekali, panel memberi peringatan dan tautan ganti port
+- Tes koneksi membedakan port diblokir dan kunci router yang tidak cocok
+- Port WireGuard boleh 443 (UDP); keterangan panjang di kartu server dihapus
+
 ## 0.4.14
 - Halaman WireGuard didesain ulang seperti halaman L2TP: ringkasan angka di atas, satu kartu server, lalu tabel anggota
 - Tombol Pengaturan, Muat ulang, dan Tambah di kanan atas; kartu firewall dan tombol terpisah digabung ke kartu server

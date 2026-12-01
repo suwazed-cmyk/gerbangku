@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.14";
+const VERSION = "0.4.15";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -1207,13 +1207,17 @@ async function runTestStep(site, key, st) {
     await wgPoll();
     const pv = WG_PEERS.get(site.wgPub);
     if (!pv) return { ok: false, detail: "Router belum terdaftar di WireGuard VPS", hint: "systemctl restart gerbangku" };
-    if (!pv.handshake) return { ok: false, detail: "Belum pernah handshake", hint: `Pasang script MikroTik, lalu pastikan port UDP ${st.wg.port} terbuka di firewall provider VPS dan MikroTik punya internet.` };
+    if (!pv.handshake) {
+      const pk = await wgUdpPackets(st.wg.port);
+      if (pk === 0) return { ok: false, detail: `Belum ada paket WireGuard yang sampai ke VPS (UDP ${st.wg.port})`, hint: `Kemungkinan port UDP ${st.wg.port} diblokir firewall provider VPS. Buka port itu di panel provider, atau ganti port di WireGuard → Pengaturan (misalnya 443), lalu pasang ulang script.` };
+      return { ok: false, detail: "Belum pernah handshake", hint: pk ? `Port UDP ${st.wg.port} terbuka (paket sampai ke VPS). Salin ulang script terbaru dari panel dan tempel di MikroTik; kunci di router mungkin tidak cocok.` : `Pasang script MikroTik, lalu pastikan port UDP ${st.wg.port} terbuka di firewall provider VPS dan MikroTik punya internet.` };
+    }
     const ago = Math.round((Date.now() - pv.handshake) / 1000);
     return ago < 180 ? { ok: true, detail: `Handshake ${ago} detik lalu${pv.endpoint ? " dari " + pv.endpoint : ""}` } : { ok: false, detail: `Handshake terakhir ${fmtDur(ago * 1000)} lalu`, hint: `MikroTik tidak lagi tersambung. Cek internet MikroTik dan port UDP ${st.wg.port} di firewall provider VPS.` };
   }
   if (key === "vpn") {
     if (iface) return { ok: true, detail: wg ? `MikroTik membalas lewat WireGuard (${site.wgIp})` : zt ? `MikroTik membalas lewat ZeroTier (${site.ztIp})` : `Tersambung lewat ${iface}` };
-    if (wg) return { ok: false, detail: `MikroTik ${site.wgIp || ""} tidak membalas`, hint: "Pastikan script WireGuard terpasang dan firewall MikroTik tidak memblokir ping dari wg-acs." };
+    if (wg) return { ok: false, detail: `MikroTik ${site.wgIp || ""} tidak membalas`, hint: "Pastikan script WireGuard terpasang dan firewall MikroTik tidak memblokir ping dari gbk-wg." };
     if (zt) return { ok: false, detail: site.ztIp ? `MikroTik ${site.ztIp} tidak membalas` : "Router belum punya IP ZeroTier", hint: "Pastikan paket zerotier aktif di MikroTik, script sudah dipasang, dan router sudah dipilih di panel. Cek di Winbox → ZeroTier → status interface zt-acs." };
     return site.installedAt
       ? { ok: false, detail: "MikroTik belum tersambung ke VPS", hint: "Pastikan script MikroTik sudah dipasang, MikroTik punya internet, dan alamat VPS di Pengaturan benar." }
@@ -2048,6 +2052,14 @@ async function wgFirewall(port, remove) {
   const u = await run("ufw", ["status"]);
   if (u.code === 0 && /Status: active/.test(u.out) && !new RegExp(`^${port}/udp\\s+ALLOW`, "m").test(u.out)) await run("ufw", ["allow", `${port}/udp`]);
 }
+// Jumlah paket UDP yang sampai ke port WireGuard VPS (penghitung aturan iptables "gerbangku wireguard").
+// 0 berarti belum ada paket dari luar sama sekali: biasanya port diblokir firewall provider VPS.
+async function wgUdpPackets(port) {
+  const r = await run("iptables", ["-w", "-L", "INPUT", "-v", "-x", "-n"]);
+  if (r.code !== 0) return null;
+  for (const line of r.out.split("\n")) if (line.includes("gerbangku wireguard") && line.includes(`dpt:${port}`)) return parseInt(line.trim().split(/\s+/)[0], 10) || 0;
+  return null;
+}
 // Status peer dari "wg show wg0 dump": handshake, endpoint, data
 const WG_PEERS = new Map();
 let WG_UP = false;
@@ -2085,6 +2097,7 @@ async function wgStatus(d) {
     iface: WG_IFACE,
     pub: w.pub || "",
     port: w.port || 51820,
+    udpPackets: await wgUdpPackets(w.port || 51820),
     subnet: tun(d).net,
     vpsIp: tun(d).local,
     endpoint: `${st.publicIp || "IP_PUBLIK_VPS"}:${w.port || 51820}`,
@@ -6697,7 +6710,7 @@ async function handleApi(req, res, url) {
     let stale = false;
     if (body.port !== undefined) {
       const port = parseInt(body.port, 10);
-      if (!(port >= 1024 && port <= 65535)) return send(res, 400, { error: "Port UDP 1024 sampai 65535." });
+      if (!(port === 443 || (port >= 1024 && port <= 65535))) return send(res, 400, { error: "Port UDP 443, atau 1024 sampai 65535." });
       if ([PORT, 1701, 500, 4500, 9993, ACS_PORT].includes(port)) return send(res, 400, { error: `Port ${port} sudah dipakai layanan lain di VPS.` });
       if (port !== w.port) { ch.push(`port UDP ${w.port} → ${port}`); w.port = port; stale = true; for (const x of d.devices || []) x.stale = true; }
     }
