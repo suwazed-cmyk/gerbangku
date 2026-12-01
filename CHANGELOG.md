@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.16
+- Kartu Server L2TP: "Terpakai" menghitung semua router (L2TP, WireGuard, ZeroTier) karena IP router dipakai bersama; label IP router dan pool L2TP manual diperjelas
+
 ## 0.4.15
 - WireGuard mendeteksi port UDP yang diblokir firewall provider VPS: bila belum ada paket sampai sama sekali, panel memberi peringatan dan tautan ganti port
 - Tes koneksi membedakan port diblokir dan kunci router yang tidak cocok

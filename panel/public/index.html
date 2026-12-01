@@ -1503,6 +1503,10 @@ Object.assign(I18N.en, {
   "Semua beres. MikroTik bisa diremote lewat VPN.": "All good. The MikroTik can be reached remotely over the VPN.",
   "Akses antar router": "Access between routers",
   "Anggota WireGuard": "WireGuard members",
+  "IP router": "Router IPs",
+  "semua jalur": "all links",
+  "Pool L2TP manual": "Manual L2TP pool",
+  "Terpakai": "Used",
   "Bawaan 51820. Bila diblokir provider, coba 443 atau port lain di atas 1024.": "Default 51820. If the provider blocks it, try 443 or another port above 1024.",
   "kemungkinan diblokir firewall provider VPS": "is probably blocked by the VPS provider firewall",
   "Belum ada satu pun paket WireGuard yang sampai ke VPS. Buka port itu di panel provider, atau": "Not a single WireGuard packet has reached the VPS. Open that port in the provider panel, or",
@@ -3302,9 +3306,9 @@ function viewL2tp(v) {
             ${s.acsUrl ? `<div class="zt-hrow"><span class="zt-hl">URL ACS ONT</span><span class="zt-hv"><b class="mono">${esc(s.acsUrl)}</b>${copyBtn(s.acsUrl, "URL ACS tersalin")}</span></div>` : ""}
           </div>
           <div class="zt-cur">
-            <div class="zt-hrow"><span class="zt-hl">IP tetap router</span><span class="zt-hv"><b class="mono">${esc(s.tunnelStatic || "—")}</b></span></div>
-            <div class="zt-hrow"><span class="zt-hl">Pool dinamis</span><span class="zt-hv"><b class="mono">${esc(s.tunnelPool || "—")}</b></span></div>
-            <div class="zt-hrow"><span class="zt-hl">Kapasitas</span><span class="zt-hv"><b>${R.length} <span class="muted" style="font-weight:500">dari ${s.tunnelMax || 0} router</span></b></span></div>
+            <div class="zt-hrow"><span class="zt-hl">IP router</span><span class="zt-hv"><b class="mono">${esc(s.tunnelStatic || "—")}</b><span class="muted zt-small">semua jalur</span></span></div>
+            <div class="zt-hrow"><span class="zt-hl">Pool L2TP manual</span><span class="zt-hv"><b class="mono">${esc(s.tunnelPool || "—")}</b></span></div>
+            <div class="zt-hrow"><span class="zt-hl">Terpakai</span><span class="zt-hv"><b>${STATE.sites.length} <span class="muted" style="font-weight:500">dari ${s.tunnelMax || 0} router</span></b></span></div>
             <div class="zt-hrow"><span class="zt-hl">PSK IPsec</span><span class="zt-hv">${s.psk ? `<b class="mono l2-psk" data-psk="${esc(s.psk)}">••••••••••</b><button class="zt-ib" id="l2PskEye" title="Tampilkan PSK" aria-label="Tampilkan PSK">${ic("eye")}</button>${copyBtn(s.psk, "PSK tersalin")}` : `<span class="muted">—</span>`}</span></div>
           </div>
         </div>
