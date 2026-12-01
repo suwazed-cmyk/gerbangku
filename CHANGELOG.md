@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.8
+- Script MikroTik lebih ringkas: keterangan satu baris, pengecekan bentrok dan hapus pengaturan lama dipersingkat
+- Pesan selesai menyebut nama router: "Gerbangku: <router> terpasang (<jalur>)"
+- Script hapus router ikut diringkas
+
 ## 0.4.7
 - Router WireGuard: alamat VPN memakai ukuran blok (misalnya 10.20.255.10/16), route ke blok dibuat otomatis oleh RouterOS (dinamis), tanpa route static
 - Router L2TP dan ZeroTier tetap memakai satu route static berkomentar
