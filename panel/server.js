@@ -838,6 +838,10 @@ function allocTunnelIp(d, exceptId) {
 // misalnya gerbangku-nangahale (dari user VPN, tetap walau router di-rename). Hapusnya persis komentar itu.
 const MT_IFACES = [L2TP_IFACE_MT, WG_IFACE_MT, ZT_IFACE_MT].concat(OLD_IFACES_MT);
 const mtq = (x) => String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$");
+// Teks bebas (nama router, nama panel) di script: tanpa baris baru/karakter kontrol;
+// mts untuk di dalam "..." (tanda kutip, \ dan $ di-escape), mtLine untuk baris komentar #.
+const mtLine = (x) => String(x).replace(/[\x00-\x1f\x7f]+/g, " ");
+const mts = (x) => mtq(mtLine(x));
 // Perintah yang mungkin tidak ada di router ini (wireguard di v6): dijalankan lewat :parse
 const mtSafe = (cmd) => `:do { :local f [:parse "${mtq(cmd)}"]; $f } on-error={}`;
 function mtTag(site) {
@@ -883,12 +887,12 @@ function mtWrap(s, st, label, body, iface, gw) {
   const V = st.virt;
   const nm = s.netmap !== false;
   return [
-    `# ${st.brand} (${label}) - ${s.name}: ${nm ? `LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}` : "tanpa NETMAP"}`,
+    `# ${mtLine(st.brand)} (${label}) - ${mtLine(s.name)}: ${nm ? `LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}` : "tanpa NETMAP"}`,
     `# Paste di Winbox > New Terminal. Aman dijalankan ulang; berhenti dengan GAGAL bila ${V.text} atau ${V.vpn.text} sudah dipakai router ini.`,
     `{`,
     `:local c "${mtTag(s)}"`,
     ...mtCheckLines(st),
-    `:if ($err != "") do={ :put ("GAGAL: ${V.text} / ${V.vpn.text} bentrok dengan " . $err); :log error ("${st.brand} GAGAL: bentrok dengan " . $err) } else={`,
+    `:if ($err != "") do={ :put ("GAGAL: ${V.text} / ${V.vpn.text} bentrok dengan " . $err); :log error ("${mts(st.brand)} GAGAL: bentrok dengan " . $err) } else={`,
     ...mtCleanup(mtTag(s), isWg(s)),
     ...body,
     // WireGuard: alamat VPN memakai prefix blok, jadi route ke blok dibuat otomatis (DAC).
@@ -905,7 +909,7 @@ function mtWrap(s, st, label, body, iface, gw) {
     ...(s.joinKey && st.panelUrl && isZt(s)
       ? [`:do { :delay 3s; :local nid [:pick [/zerotier get [find name="zt1"] identity] 0 10]; /tool fetch url=("${st.panelUrl}/api/zt/join\\?k=${s.joinKey}&n=" . $nid) check-certificate=no keep-result=no } on-error={ :put "Node ID belum terlapor, pilih router di panel." }`]
       : []),
-    `:put "${st.brand} (${label}) terpasang"; :log info "${st.brand} (${label}) terpasang"`,
+    `:put "${mts(st.brand)} (${label}) terpasang"; :log info "${mts(st.brand)} (${label}) terpasang"`,
     `}`,
     `}`,
   ].join("\n");
@@ -952,15 +956,15 @@ function mikrotikRemoveScript(st, site) {
   const tag = mtTag(site);
   const old = ["gerbangku", "gerbangku-vpn", "gerbangku-route", "gerbangku-netmap", "gerbangku-input"].concat(st.brands || [st.brand]);
   return [
-    `# Hapus pengaturan ${st.brand} untuk ${site.name} dari MikroTik`,
+    `# Hapus pengaturan ${mtLine(st.brand)} untuk ${mtLine(site.name)} dari MikroTik`,
     `{`,
     `:local c "${tag}"`,
     ...mtCleanup(tag, false),
     `# Sisa versi lama`,
     ...["l2tp-acs", "wg-acs", "zt-acs"].flatMap((n) => mtIfaceRemove(`name="${mtq(n)}"`)),
-    ...old.flatMap((o) => mtIfaceRemove(`comment="${mtq(o)}"`)),
-    `:foreach o in={${old.map((x) => `"${mtq(x)}"`).join(";")}} do={ :do { /ip route remove [find comment=$o]; /ip firewall nat remove [find comment=$o]; /ip firewall filter remove [find comment=$o]; /ip firewall nat remove [find comment~("^" . $o . " - ")]; /ip firewall filter remove [find comment~("^" . $o . " - ")] } on-error={} }`,
-    `:put "Pengaturan ${st.brand} untuk ${site.name} sudah dihapus."`,
+    ...old.flatMap((o) => mtIfaceRemove(`comment="${mts(o)}"`)),
+    `:foreach o in={${old.map((x) => `"${mts(x)}"`).join(";")}} do={ :do { /ip route remove [find comment=$o]; /ip firewall nat remove [find comment=$o]; /ip firewall filter remove [find comment=$o]; /ip firewall nat remove [find comment~("^" . $o . " - ")]; /ip firewall filter remove [find comment~("^" . $o . " - ")] } on-error={} }`,
+    `:put "Pengaturan ${mts(st.brand)} untuk ${mts(site.name)} sudah dihapus."`,
     `}`,
   ].join("\n");
 }
@@ -1022,6 +1026,7 @@ function siteView(s, st, links, h, now) {
 function validateSite(d, input, existing) {
   const name = String(input.name || "").trim();
   if (name.length < 2 || name.length > 40) return "Nama router 2-40 karakter.";
+  if (/[\x00-\x1f\x7f]/.test(name)) return "Nama router tidak boleh berisi baris baru atau karakter kontrol.";
   if (d.sites.some((s) => s !== existing && s.name.toLowerCase() === name.toLowerCase()))
     return "Nama router sudah dipakai.";
   const sub = parseCidr(input.realSubnet);
