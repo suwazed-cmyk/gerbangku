@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.18";
+const VERSION = "0.4.19";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -82,6 +82,7 @@ const SERVICE_PRESETS = {
   api: { label: "API MikroTik", port: 8728, proto: "tcp" },
   ssh: { label: "SSH", port: 22, proto: "tcp" },
   ontweb: { label: "Web ONT", port: 80, proto: "tcp" },
+  snmp: { label: "SNMP", port: 161, proto: "udp" },
   custom: { label: "Lainnya", port: 0, proto: "tcp" },
 };
 
@@ -734,9 +735,10 @@ async function applyFirewall(d) {
       const target = fwdTarget(site, f);
       for (const p of fwdProtos(f)) {
         const c = ["-m", "comment", "--comment", `gerbangku ${site.username} ${f.label}`.slice(0, 250)];
-        await ipt(["-t", "nat", "-A", "GERBANGKU_PRE", "-p", p, "-m", "addrtype", "--dst-type", "LOCAL", "--dport", String(f.publicPort), "-j", "DNAT", "--to-destination", `${target}:${f.targetPort}`].concat(c));
+        const src = f.allowFrom ? ["-s", f.allowFrom] : [];
+        await ipt(["-t", "nat", "-A", "GERBANGKU_PRE", "-p", p].concat(src, ["-m", "addrtype", "--dst-type", "LOCAL", "--dport", String(f.publicPort), "-j", "DNAT", "--to-destination", `${target}:${f.targetPort}`], c));
         await ipt(["-t", "nat", "-A", "GERBANGKU_POST", "-o", oif, "-p", p, "-d", target, "--dport", String(f.targetPort), "-j", "MASQUERADE"].concat(c));
-        await ipt(["-A", "GERBANGKU_FWD", "-o", oif, "-p", p, "-d", target, "--dport", String(f.targetPort), "-j", "ACCEPT"].concat(c));
+        await ipt(["-A", "GERBANGKU_FWD", "-o", oif, "-p", p].concat(src, ["-d", target, "--dport", String(f.targetPort), "-j", "ACCEPT"], c));
       }
     }
   }
@@ -1008,6 +1010,7 @@ function siteView(s, st, links, h, now) {
       target: f.target,
       lanIp: f.lanIp || "",
       targetPort: f.targetPort,
+      allowFrom: f.allowFrom || "",
       targetIp: fwdTarget(s, f),
       remote: `${st.publicIp || "IP_VPS"}:${f.publicPort}`,
     })),
@@ -1112,6 +1115,13 @@ function validateForward(d, site, b) {
     (f) => f.target === target && (f.lanIp || "") === lanIp && f.targetPort === targetPort && fwdProtos(f).some((p) => protos.includes(p)),
   );
   if (dupe) return { error: `Tujuan ini sudah punya port forwarding (${dupe.label}, port publik ${dupe.publicPort}).` };
+  // Hanya dari IP/jaringan tertentu (opsional), misalnya server pemantau SNMP
+  let allowFrom = String(b.allowFrom || "").trim();
+  if (allowFrom) {
+    const c = parseCidr(allowFrom.includes("/") ? allowFrom : allowFrom + "/32");
+    if (!c) return { error: "Isian \"Hanya dari IP\" tidak valid. Contoh: 103.20.30.40 atau 103.20.30.0/24" };
+    allowFrom = c.prefix === 32 ? intToIp(c.net) : c.text;
+  }
   if (service === "custom" && !String(b.label || "").trim()) label = `Port ${targetPort}`;
   return {
     fwd: {
@@ -1123,6 +1133,7 @@ function validateForward(d, site, b) {
       target,
       lanIp,
       targetPort,
+      allowFrom,
     },
   };
 }

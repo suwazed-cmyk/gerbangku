@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.19
+- Port forwarding: pilihan protokol TCP, UDP, atau TCP + UDP, dan layanan SNMP (UDP 161)
+- Port forwarding bisa dibatasi "Hanya dari IP" tertentu, misalnya server pemantau
+
 ## 0.4.18
 - Gerbang login aplikasi: aplikasi yang mendukungnya hanya bisa dibuka setelah login panel, lalu otomatis kembali ke aplikasi; halaman publik (portal pelanggan, callback) tetap terbuka
 - Aplikasi menerima tanda login dari panel sehingga tidak perlu login dua kali; cookie panel tidak diteruskan ke aplikasi
