@@ -12,7 +12,7 @@ Aplikasi tambahan (GenieACS/ACSPro, billing, ZeroTier, dan lainnya) dipasang ter
 - **IP virtual (NETMAP):** subnet LAN di semua router boleh sama (mis. semuanya `192.168.1.0/24`). Tiap router mendapat subnet IP virtual dari satu rentang yang dipilih di wizard (23 pilihan kelas A/B/C atau custom, 16 sampai 254 router). Panel menolak rentang yang bentrok dengan jaringan VPS, jaringan VPN, atau LAN router, dan script MikroTik memeriksa ulang di router sebelum mengubah apa pun.
 - **Perangkat WireGuard (HP, laptop, PC):** tambah perangkat di menu WireGuard, scan QR di aplikasi WireGuard. Hanya lalu lintas remote yang lewat VPS; setelah tersambung semua router bisa dibuka lewat IP VPN atau IP virtual.
 - **Opsi NETMAP per router:** matikan bila hanya MikroTik-nya yang perlu diremote.
-- **Satu pengaturan jaringan:** IP virtual diambil dari awal blok dan jaringan VPN dari akhir blok yang sama (bawaan `10.11.0.0/16`: IP virtual `10.11.0.0/19`, VPN `10.11.255.0/24`). MikroTik cukup satu route, dan router bisa saling menjangkau lewat VPS.
+- **Satu pengaturan jaringan:** IP virtual diambil dari awal blok dan jaringan VPN dari akhir blok yang sama (bawaan `10.11.0.0/16`: IP virtual `10.11.0.0/19`, VPN `10.11.255.0/24`). MikroTik cukup satu route (WireGuard: route otomatis dari alamat VPN; L2TP/ZeroTier: satu route static), dan router bisa saling menjangkau lewat VPS.
 - **Remote dari mana saja:** port forwarding Winbox/WebFig/perangkat lewat IP publik atau domain VPS, dengan tes koneksi per router.
 - **Pemantauan:** status tersambung/terputus, riwayat uptime, kesehatan VPS, notifikasi Telegram.
 - **Panel web:** domain + HTTPS (Cloudflare), log aktivitas, logout otomatis, blokir salah password, pembaruan dari GitHub dengan catatan perubahan.

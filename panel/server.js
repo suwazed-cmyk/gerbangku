@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.6";
+const VERSION = "0.4.7";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -782,7 +782,11 @@ async function applyAll(d, removedSubnets) {
   const peers = await onlinePeers();
   for (const s of d.sites.filter((x) => isL2tp(x))) {
     const ifc = peers[s.tunnelIp];
-    if (ifc) await run("ip", ["route", "replace", s.virtualSubnet, "dev", ifc]);
+    if (ifc) {
+      // Pulihkan route ke alamat router: bisa tertutup route lama (misalnya router yang pindah dari WireGuard)
+      await run("ip", ["route", "replace", `${s.tunnelIp}/32`, "dev", ifc]);
+      await run("ip", ["route", "replace", s.virtualSubnet, "dev", ifc]);
+    }
   }
   await ensureLoAddr(d);
   await genieSync(d);
@@ -838,6 +842,10 @@ function allocTunnelIp(d, exceptId) {
 // misalnya gerbangku-nangahale (dari user VPN, tetap walau router di-rename). Hapusnya persis komentar itu.
 const MT_IFACES = [L2TP_IFACE_MT, WG_IFACE_MT, ZT_IFACE_MT].concat(OLD_IFACES_MT);
 const mtq = (x) => String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$");
+// Teks bebas (nama router, nama panel) di script: tanpa baris baru/karakter kontrol;
+// mts untuk di dalam "..." (tanda kutip, \ dan $ di-escape), mtLine untuk baris komentar #.
+const mtLine = (x) => String(x).replace(/[\x00-\x1f\x7f]+/g, " ");
+const mts = (x) => mtq(mtLine(x));
 // Perintah yang mungkin tidak ada di router ini (wireguard di v6): dijalankan lewat :parse
 const mtSafe = (cmd) => `:do { :local f [:parse "${mtq(cmd)}"]; $f } on-error={}`;
 function mtTag(site) {
@@ -860,6 +868,7 @@ function mtCleanup(tag, wg) {
     `:do { /interface l2tp-client remove [find comment=$c] } on-error={}`,
     wg ? `/interface wireguard remove [find comment=$c]` : mtSafe(`/interface wireguard remove [find comment="${tag}"]`),
     mtSafe(`/zerotier interface remove [find comment="${tag}"]`),
+    `/ip address remove [find comment=$c]`,
     `/ip route remove [find comment=$c]`,
     `/ip firewall nat remove [find comment=$c]`,
     `/ip firewall filter remove [find comment=$c]`,
@@ -872,7 +881,7 @@ function mtCheckLines(st) {
   return [
     `:local s1 ${V.start}; :local e1 ${V.end}; :local s2 ${V.vpn.net}; :local e2 ${V.vpn.net + V.vpn.size - 1}; :local err ""`,
     `:local span do={ :local s [:tostr $1]; :local p [:find $s "/"]; :local q [:find $s "-"]; :if ([:typeof $p] = "num") do={ :local n ([:toip [:pick $s 0 $p]] - 0.0.0.0); :local l [:tonum [:pick $s ($p + 1) [:len $s]]]; :local z 1; :if ($l < 32) do={ :for k from=1 to=(32 - $l) do={ :set z ($z * 2) } }; :set n ($n - ($n % $z)); :return {$n; ($n + $z - 1)} }; :if ([:typeof $q] = "num") do={ :return {([:toip [:pick $s 0 $q]] - 0.0.0.0); ([:toip [:pick $s ($q + 1) [:len $s]]] - 0.0.0.0)} }; :local n ([:toip $s] - 0.0.0.0); :return {$n; $n} }`,
-    `:foreach i in=[/ip address find] do={ :local ifc [/ip address get $i interface]; :local a [/ip address get $i address]; :local x [$span $a]; :if ([:pick $ifc 0 4] != "gbk-" && ${hit}) do={ :set err ("alamat " . $a . " di " . $ifc) } }`,
+    `:foreach i in=[/ip address find] do={ :local ifc [/ip address get $i interface]; :local a [/ip address get $i address]; :local x [$span $a]; :if ([:pick $ifc 0 4] != "gbk-" && [/ip address get $i comment] != $c && ${hit}) do={ :set err ("alamat " . $a . " di " . $ifc) } }`,
     `:foreach i in=[/ip pool find] do={ :foreach r in=[:toarray [/ip pool get $i ranges]] do={ :local x [$span $r]; :if (${hit}) do={ :set err ("pool " . [/ip pool get $i name]) } } }`,
     `:foreach i in=[/ip route find] do={ :local d [:tostr [/ip route get $i dst-address]]; :local g [:tostr [/ip route get $i gateway]]; :if ([/ip route get $i comment] != $c && [:typeof [:find $g "gbk-"]] = "nil" && $d != "0.0.0.0/0") do={ :local x [$span $d]; :if (${hit}) do={ :set err ("route " . $d) } } }`,
   ];
@@ -882,15 +891,17 @@ function mtWrap(s, st, label, body, iface, gw) {
   const V = st.virt;
   const nm = s.netmap !== false;
   return [
-    `# ${st.brand} (${label}) - ${s.name}: ${nm ? `LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}` : "tanpa NETMAP"}`,
+    `# ${mtLine(st.brand)} (${label}) - ${mtLine(s.name)}: ${nm ? `LAN ${s.realSubnet} = IP virtual ${s.virtualSubnet}` : "tanpa NETMAP"}`,
     `# Paste di Winbox > New Terminal. Aman dijalankan ulang; berhenti dengan GAGAL bila ${V.text} atau ${V.vpn.text} sudah dipakai router ini.`,
     `{`,
     `:local c "${mtTag(s)}"`,
     ...mtCheckLines(st),
-    `:if ($err != "") do={ :put ("GAGAL: ${V.text} / ${V.vpn.text} bentrok dengan " . $err); :log error ("${st.brand} GAGAL: bentrok dengan " . $err) } else={`,
+    `:if ($err != "") do={ :put ("GAGAL: ${V.text} / ${V.vpn.text} bentrok dengan " . $err); :log error ("${mts(st.brand)} GAGAL: bentrok dengan " . $err) } else={`,
     ...mtCleanup(mtTag(s), isWg(s)),
     ...body,
-    `/ip route add dst-address=${V.blockText} gateway=${gw || iface} comment=$c`,
+    // WireGuard: alamat VPN memakai prefix blok, jadi route ke blok dibuat otomatis (DAC).
+    // L2TP (alamat /32) dan ZeroTier (lewat gateway) tetap butuh route static.
+    ...(isWg(s) ? [] : [`/ip route add dst-address=${V.blockText} gateway=${gw || iface} comment=$c`]),
     ...(nm
       ? [
           `/ip firewall nat add chain=srcnat src-address=${s.realSubnet} out-interface=${iface} action=netmap to-addresses=${s.virtualSubnet} comment=$c`,
@@ -902,7 +913,7 @@ function mtWrap(s, st, label, body, iface, gw) {
     ...(s.joinKey && st.panelUrl && isZt(s)
       ? [`:do { :delay 3s; :local nid [:pick [/zerotier get [find name="zt1"] identity] 0 10]; /tool fetch url=("${st.panelUrl}/api/zt/join\\?k=${s.joinKey}&n=" . $nid) check-certificate=no keep-result=no } on-error={ :put "Node ID belum terlapor, pilih router di panel." }`]
       : []),
-    `:put "${st.brand} (${label}) terpasang"; :log info "${st.brand} (${label}) terpasang"`,
+    `:put "${mts(st.brand)} (${label}) terpasang"; :log info "${mts(st.brand)} (${label}) terpasang"`,
     `}`,
     `}`,
   ].join("\n");
@@ -933,7 +944,7 @@ function mikrotikScriptWg(s, st) {
   return mtWrap(s, st, "WireGuard", [
     `/interface wireguard add name=${WG_IFACE_MT} private-key="${s.wgPriv || "KUNCI_ROUTER"}" mtu=1420 comment=$c`,
     `/interface wireguard peers add interface=${WG_IFACE_MT} public-key="${w.pub || "KUNCI_VPS"}" endpoint-address=${ep} endpoint-port=${w.port || 51820} allowed-address=${st.virt.blockText} persistent-keepalive=25s comment=$c`,
-    `/ip address add address=${s.wgIp || s.tunnelIp}/${st.tun.cidr.prefix} interface=${WG_IFACE_MT} comment=$c`,
+    `/ip address add address=${s.wgIp || s.tunnelIp}/${st.virt.block.prefix} interface=${WG_IFACE_MT} comment=$c`,
   ], WG_IFACE_MT);
 }
 function mikrotikScript(s, st) {
@@ -949,15 +960,15 @@ function mikrotikRemoveScript(st, site) {
   const tag = mtTag(site);
   const old = ["gerbangku", "gerbangku-vpn", "gerbangku-route", "gerbangku-netmap", "gerbangku-input"].concat(st.brands || [st.brand]);
   return [
-    `# Hapus pengaturan ${st.brand} untuk ${site.name} dari MikroTik`,
+    `# Hapus pengaturan ${mtLine(st.brand)} untuk ${mtLine(site.name)} dari MikroTik`,
     `{`,
     `:local c "${tag}"`,
     ...mtCleanup(tag, false),
     `# Sisa versi lama`,
     ...["l2tp-acs", "wg-acs", "zt-acs"].flatMap((n) => mtIfaceRemove(`name="${mtq(n)}"`)),
-    ...old.flatMap((o) => mtIfaceRemove(`comment="${mtq(o)}"`)),
-    `:foreach o in={${old.map((x) => `"${mtq(x)}"`).join(";")}} do={ :do { /ip route remove [find comment=$o]; /ip firewall nat remove [find comment=$o]; /ip firewall filter remove [find comment=$o]; /ip firewall nat remove [find comment~("^" . $o . " - ")]; /ip firewall filter remove [find comment~("^" . $o . " - ")] } on-error={} }`,
-    `:put "Pengaturan ${st.brand} untuk ${site.name} sudah dihapus."`,
+    ...old.flatMap((o) => mtIfaceRemove(`comment="${mts(o)}"`)),
+    `:foreach o in={${old.map((x) => `"${mts(x)}"`).join(";")}} do={ :do { /ip route remove [find comment=$o]; /ip firewall nat remove [find comment=$o]; /ip firewall filter remove [find comment=$o]; /ip firewall nat remove [find comment~("^" . $o . " - ")]; /ip firewall filter remove [find comment~("^" . $o . " - ")] } on-error={} }`,
+    `:put "Pengaturan ${mts(st.brand)} untuk ${mts(site.name)} sudah dihapus."`,
     `}`,
   ].join("\n");
 }
@@ -1019,6 +1030,7 @@ function siteView(s, st, links, h, now) {
 function validateSite(d, input, existing) {
   const name = String(input.name || "").trim();
   if (name.length < 2 || name.length > 40) return "Nama router 2-40 karakter.";
+  if (/[\x00-\x1f\x7f]/.test(name)) return "Nama router tidak boleh berisi baris baru atau karakter kontrol.";
   if (d.sites.some((s) => s !== existing && s.name.toLowerCase() === name.toLowerCase()))
     return "Nama router sudah dipakai.";
   const sub = parseCidr(input.realSubnet);
@@ -2017,9 +2029,19 @@ async function wgApply(d) {
     }
   }
   for (const x of d.devices || []) await run("ip", ["route", "replace", `${x.ip}/32`, "dev", WG_IFACE, "src", w.vpsIp]);
-  for (const s of d.sites.filter((x) => isWg(x) && x.wgIp)) {
+  const wgSites = d.sites.filter((x) => isWg(x) && x.wgIp);
+  for (const s of wgSites) {
     await run("ip", ["route", "replace", `${s.wgIp}/32`, "dev", WG_IFACE, "src", w.vpsIp]);
     await run("ip", ["route", "replace", s.virtualSubnet, "dev", WG_IFACE, "src", w.vpsIp]);
+  }
+  // Route lama di wg0 (router yang pindah ke L2TP/ZeroTier, router atau perangkat yang dihapus) dibersihkan,
+  // supaya tidak menutupi route ppp/zt untuk alamat yang sama.
+  const want = new Set([...(d.devices || []).map((x) => `${x.ip}/32`), ...wgSites.flatMap((s) => [`${s.wgIp}/32`, s.virtualSubnet])]);
+  const cur = await run("ip", ["-o", "-4", "route", "show", "dev", WG_IFACE]);
+  for (const line of cur.out.split("\n")) {
+    const dst = line.trim().split(/\s+/)[0] || "";
+    if (!/^\d+\.\d+\.\d+\.\d+(\/\d+)?$/.test(dst)) continue;
+    if (!want.has(dst.includes("/") ? dst : dst + "/32")) await run("ip", ["route", "del", dst, "dev", WG_IFACE]);
   }
   await wgFirewall(w.port);
   return { ok: true };
