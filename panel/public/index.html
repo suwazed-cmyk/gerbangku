@@ -137,6 +137,8 @@
   .row .sb{font-size:12.5px;color:var(--muted)}
   .row .grow{flex:1;min-width:0}
   .row .meta{font-family:var(--mono);font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .row .meta.pub{min-width:120px;text-align:right;color:var(--text)}
+  .row .meta.pub .muted-ip{color:var(--muted)}
   .row .chev{color:var(--muted)}
   .row.warn .ic,.row.info .ic{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:var(--warn-soft);color:var(--warn);flex:none}
   .row.info .ic{background:var(--primary-soft);color:var(--primary)}
@@ -2138,11 +2140,11 @@ function serverKv() {
 function rowHtml(x) {
   const [c, t] = stOf(x);
   return `<li><a class="row" href="#/router/${x.id}">
-    <span class="dot ${c}"></span>
-    <span class="grow"><span class="nm">${esc(x.name)}</span>${ztTag(x)}${x.netStale || x.wgStale || x.ztStale ? ' <span class="tag gray">pasang ulang script</span>' : ""}${x.note ? `<span class="sb" style="display:block">${esc(x.note)}</span>` : ""}</span>
+    <span class="dot ${c}" title="${esc(t)}"></span>
+    <span class="grow"><span class="nm">${esc(x.name)}</span>${ztTag(x)}${x.netStale || x.wgStale || x.ztStale ? ' <span class="tag gray">pasang ulang script</span>' : ""}<span class="sb" style="display:block">${esc(t)}${x.note ? ` · ${esc(x.note)}` : ""}</span></span>
+    <span class="meta pub" title="IP publik ISP${x.online ? "" : " (terakhir terlihat)"}">${x.publicIp ? `<span class="${x.online ? "" : "muted-ip"}">${esc(x.publicIp)}</span>` : "—"}</span>
     <span class="meta">${esc(x.virtualSubnet)}</span>
     <span class="up ${pctCls(x.uptime7)}" title="${x.uptime7 == null ? "" : "Uptime 7 hari"}">${x.uptime7 == null ? "" : pct(x.uptime7)}</span>
-    <span class="pill ${c}">${t}</span>
     <span class="chev">${ic("chev")}</span></a></li>`;
 }
 
@@ -2173,7 +2175,7 @@ function fillList() {
   const q = LIST.q.trim().toLowerCase();
   const rows = STATE.sites
     .filter((x) => LIST.f === "all" || x.state === { on: "up", off: "down", wait: "pending" }[LIST.f])
-    .filter((x) => !q || [x.name, x.note, x.realSubnet, x.virtualSubnet, x.tunnelIp].join(" ").toLowerCase().includes(q))
+    .filter((x) => !q || [x.name, x.note, x.realSubnet, x.virtualSubnet, x.tunnelIp, x.publicIp].join(" ").toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name, "id"));
   const el = $("#listRows");
   if (!STATE.sites.length) el.innerHTML = `<li><div class="empty"><h3>Belum ada router</h3><p>Tambahkan MikroTik pertama untuk mulai.</p></div></li>`;

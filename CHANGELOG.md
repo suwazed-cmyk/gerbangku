@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.6.6
+- Daftar router: IP publik ISP tiap router (WireGuard, L2TP, dan ZeroTier), bisa dicari
+- Status router di daftar cukup titik di samping nama
+
 ## 0.6.5
 - WireGuard: kolom IP publik ISP tiap router dan perangkat (dari endpoint WireGuard), bisa disalin
 - Status tersambung menjadi titik di samping nama

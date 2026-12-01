@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.6.5";
+const VERSION = "0.6.6";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -971,6 +971,48 @@ function mikrotikRemoveScript(st, site) {
     `}`,
   ].join("\n");
 }
+// IP publik ISP tiap router (alamat asal koneksi VPN):
+//  WireGuard dari endpoint peer, L2TP dari ipparam pppd (diisi xl2tpd dengan IP peer), ZeroTier dari jalur aktif peer.
+const PUBIP = new Map();
+let PUBIP_AT = 0;
+async function refreshPublicIps(d) {
+  if (Date.now() - PUBIP_AT < 15000) return;
+  PUBIP_AT = Date.now();
+  const out = new Map();
+  const host = (e) => { const m = String(e || "").match(/^\[?([0-9a-fA-F:.]+?)\]?[:/]\d+$/); return m ? m[1] : ""; };
+  for (const x of d.sites) if (isWg(x)) { const ip = host((WG_PEERS.get(x.wgPub) || {}).endpoint); if (ip) out.set(x.id, ip); }
+  // L2TP: /var/run/pppN.pid -> pppd -> "ipparam <IP peer>"; pppN -> IP tunnel router
+  try {
+    const peers = await onlinePeers();
+    const byIf = {};
+    for (const [ip, ifc] of Object.entries(peers)) byIf[ifc] = ip;
+    for (const f of fs.readdirSync(ROOT + "/var/run")) {
+      const m = f.match(/^(ppp\d+)\.pid$/);
+      if (!m || !byIf[m[1]]) continue;
+      const pid = parseInt(fs.readFileSync(`${ROOT}/var/run/${f}`, "utf8"), 10);
+      const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      const i = argv.indexOf("ipparam");
+      const ip = i >= 0 ? argv[i + 1] : "";
+      if (!ipToInt(ip) && ipToInt(ip) !== 0) continue;
+      const site = d.sites.find((x) => isL2tp(x) && x.tunnelIp === byIf[m[1]]);
+      if (site) out.set(site.id, ip);
+    }
+  } catch (e) { /* tidak ada pppd */ }
+  if (d.sites.some(isZt) && ztToken()) {
+    const r = await ztApi("GET", "/peer");
+    if (r.ok && Array.isArray(r.json)) {
+      for (const pr of r.json) {
+        const site = d.sites.find((x) => isZt(x) && x.ztNode === pr.address);
+        const path = (pr.paths || []).find((q) => q.active && q.preferred) || (pr.paths || []).find((q) => q.active);
+        const ip = site && path ? host(path.address) : "";
+        if (ip) out.set(site.id, ip);
+      }
+    }
+  }
+  // IP lama tetap ditampilkan (terakhir terlihat) bila router sedang terputus
+  for (const [k, v] of out) PUBIP.set(k, v);
+  for (const k of Array.from(PUBIP.keys())) if (!d.sites.some((x) => x.id === k)) PUBIP.delete(k);
+}
 function siteView(s, st, links, h, now) {
   const real = parseCidr(s.realSubnet);
   const virt = parseCidr(s.virtualSubnet);
@@ -1002,6 +1044,7 @@ function siteView(s, st, links, h, now) {
     netStale: !!s.netStale,
     netmap: s.netmap !== false,
     wg: isWg(s) ? wgPeerView(s) : null,
+    publicIp: PUBIP.get(s.id) || "",
     ztNode: s.ztNode || "",
     ztIp: s.ztIp || "",
     ztStale: !!s.ztStale,
@@ -2626,6 +2669,7 @@ async function monitorTick() {
     }
     await ztPingAll(loadData());
     if (wgCfg(loadData())) await wgPoll();
+    await refreshPublicIps(loadData()).catch(() => {});
     const peers = await onlinePeers();
     // Mulai di sini semua sinkron (tidak ada await) supaya tidak menimpa perubahan dari panel
     const now = Date.now();
@@ -6275,6 +6319,7 @@ async function handleApi(req, res, url) {
     const d = loadData();
     const st = settings(d);
     const links = await siteLinks(d);
+    await refreshPublicIps(d).catch(() => {});
     const h = loadHistory();
     const now = Date.now();
     const tg = tgConfig(d);
