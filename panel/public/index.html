@@ -1861,10 +1861,19 @@ function setBrand(n) {
 }
 function showLogin() { liveStop(); $("#appView").classList.add("hidden"); $("#loginView").classList.remove("hidden"); document.title = `Masuk · ${BRAND}`; $("#lp").focus(); }
 function showApp() { $("#loginView").classList.add("hidden"); $("#appView").classList.remove("hidden"); const ok = $("#loginOk"); if (ok) ok.remove(); liveStart(); }
+// Datang dari aplikasi yang meminta login panel (?next=...): setelah login, kembali ke aplikasi itu
+function goNext() {
+  const nx = new URLSearchParams(location.search).get("next") || "";
+  if (!nx) return false;
+  if (nx.startsWith("/") && !nx.startsWith("//")) { location.replace(nx); return true; }
+  if (/^https?:\/\//i.test(nx)) { location.replace("/api/app-ticket?to=" + encodeURIComponent(nx)); return true; }
+  history.replaceState(null, "", location.pathname + location.hash);
+  return false;
+}
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault(); $("#loginErr").textContent = "";
   const btn = $("#loginForm button:not(.pw-eye)"); busyBtn(btn, true);
-  try { await api("/api/login", { method: "POST", body: { password: $("#lp").value } }); $("#lp").value = ""; showApp(); await load(); route(); idleStart(); }
+  try { await api("/api/login", { method: "POST", body: { password: $("#lp").value } }); $("#lp").value = ""; if (goNext()) return; showApp(); await load(); route(); idleStart(); }
   catch (err) { $("#loginErr").textContent = err.message; }
   busyBtn(btn, false);
 });
@@ -5003,6 +5012,7 @@ paintIcons();
     const me = await api("/api/me");
     if (me.lang) setLang(me.lang); else setLang(LANG);
     setBrand(me.panelName);
+    if (me.loggedIn && goNext()) return;
     if (me.loggedIn) { showApp(); await load(); if (STATE.settings.lang) setLang(STATE.settings.lang); route(); idleStart(); } else if (me.setup) showSetup(me); else showLogin();
   } catch (e) { showLogin(); }
   pwEyes();

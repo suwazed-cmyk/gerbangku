@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.18
+- Gerbang login aplikasi: aplikasi yang mendukungnya hanya bisa dibuka setelah login panel, lalu otomatis kembali ke aplikasi; halaman publik (portal pelanggan, callback) tetap terbuka
+- Aplikasi menerima tanda login dari panel sehingga tidak perlu login dua kali; cookie panel tidak diteruskan ke aplikasi
+- Dokumen kontrak aplikasi: docs/kontrak-aplikasi.md
+
 ## 0.4.17
 - Kartu Server L2TP lebih ringkas: baris pool L2TP manual disembunyikan
 

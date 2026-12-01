@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.17";
+const VERSION = "0.4.18";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -4495,12 +4495,79 @@ function isOurHost(h) {
   return Object.values(s.subdomains || {}).some((x) => x && x.host === h);
 }
 // Subdomain yang diteruskan: host -> port lokal
-function proxyHostTarget(h) {
-  if (!STD_ON || !h) return 0;
+function proxyHostApp(h) {
+  if (!STD_ON || !h) return null;
   const subs = (loadData().settings || {}).subdomains || {};
   const S = subServices();
-  for (const [svc, x] of Object.entries(subs)) if (x && x.host === h && S[svc]) return S[svc].port();
-  return 0;
+  for (const [svc, x] of Object.entries(subs)) if (x && x.host === h && S[svc]) return { id: svc, port: S[svc].port() };
+  return null;
+}
+// ---------- Gerbang login aplikasi ----------
+// Aplikasi yang repo-nya memuat gerbangku-app.json dengan "panelLogin": true hanya bisa dibuka setelah
+// login panel, kecuali path di "public" (portal pelanggan, callback pembayaran). Panel mengirim tanda login
+// bertanda tangan HMAC (kunci aplikasi di data/panel-link.json) agar aplikasi tidak meminta login lagi.
+// Kontrak lengkap: docs/kontrak-aplikasi.md
+const APP_MANIFEST = new Map();
+function appManifest(id) {
+  if (!ADDONS[id]) return null;
+  const f = addonDir(id) + "/gerbangku-app.json";
+  let st;
+  try { st = fs.statSync(f); } catch (e) { return null; }
+  const c = APP_MANIFEST.get(id);
+  if (c && c.mtime === st.mtimeMs) return c.m;
+  let m = null;
+  try { m = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { m = null; }
+  APP_MANIFEST.set(id, { mtime: st.mtimeMs, m });
+  return m;
+}
+function appGateOn(id) {
+  const m = appManifest(id);
+  return !!(m && m.panelLogin === true);
+}
+// sub = path di dalam aplikasi, misalnya "/portal/123"
+function appPublic(id, sub) {
+  const m = appManifest(id) || {};
+  const list = Array.isArray(m.public) ? m.public : [];
+  return list.some((p) => typeof p === "string" && p.startsWith("/") && (sub === p || sub.startsWith(p.endsWith("/") ? p : p + "/")));
+}
+// Header ke aplikasi: tanda login dari panel (bila sudah login), tanpa header palsu dari luar dan tanpa cookie sesi panel
+function appAuthHeaders(headers, user) {
+  for (const k of Object.keys(headers)) if (k.startsWith("x-gerbangku-")) delete headers[k];
+  if (headers.cookie) {
+    const c = String(headers.cookie).split(";").filter((x) => x.split("=")[0].trim() !== "gerbangku").join(";").trim();
+    if (c) headers.cookie = c; else delete headers.cookie;
+  }
+  if (!user) return;
+  const key = (loadData().settings || {}).addonKey;
+  if (!key) return;
+  const ts = String(Math.floor(Date.now() / 1000));
+  headers["x-gerbangku-user"] = user;
+  headers["x-gerbangku-time"] = ts;
+  headers["x-gerbangku-sig"] = crypto.createHmac("sha256", key).update(`${user}\n${ts}`).digest("hex");
+}
+// Belum login panel: halaman diarahkan ke login panel lalu kembali ke alamat semula; permintaan lain 401
+function appLoginRedirect(req, res, next) {
+  const html = req.method === "GET" && /text\/html/.test(String(req.headers.accept || ""));
+  if (!html) return send(res, 401, { error: "Login panel dulu." });
+  res.writeHead(302, { Location: "/?next=" + encodeURIComponent(next), "Cache-Control": "no-store" });
+  res.end();
+}
+// Tiket sekali pakai untuk masuk ke aplikasi di subdomain (cookie panel tidak berlaku lintas subdomain)
+const APP_TICKETS = new Map();
+function appTicket(host) {
+  const t = crypto.randomBytes(24).toString("hex");
+  APP_TICKETS.set(t, { host, exp: Date.now() + 60000 });
+  for (const [k, v] of APP_TICKETS) if (v.exp < Date.now()) APP_TICKETS.delete(k);
+  return t;
+}
+function appTicketUse(t, host) {
+  const v = APP_TICKETS.get(t);
+  APP_TICKETS.delete(t);
+  return !!(v && v.host === host && v.exp >= Date.now());
+}
+function proxyHostTarget(h) {
+  const a = proxyHostApp(h);
+  return a ? a.port : 0;
 }
 // Path aplikasi: "/acs/..." -> { port, prefix }
 function proxyPathTarget(pathname) {
@@ -4509,7 +4576,7 @@ function proxyPathTarget(pathname) {
   }
   return null;
 }
-function proxyRequest(req, res, port, prefix) {
+function proxyRequest(req, res, port, prefix, user) {
   let pathPart = req.url;
   if (prefix) {
     if (pathPart === prefix) {
@@ -4519,6 +4586,7 @@ function proxyRequest(req, res, port, prefix) {
     pathPart = pathPart.slice(prefix.length) || "/";
   }
   const headers = Object.assign({}, req.headers);
+  appAuthHeaders(headers, user);
   const proto = req.socket.encrypted ? "https" : "http";
   headers["x-forwarded-for"] = clientIp(req);
   headers["x-forwarded-proto"] = proto;
@@ -4552,10 +4620,17 @@ function proxyUpgrade(req, sock, head, port, prefix) {
   sock.on("error", () => up.destroy());
 }
 function onUpgrade(req, sock, head) {
-  const port = proxyHostTarget(reqHost(req));
-  if (port) return proxyUpgrade(req, sock, head, port, "");
-  const a = proxyPathTarget(new URL(req.url, "http://x").pathname);
-  if (a) return proxyUpgrade(req, sock, head, a.port, a.path);
+  const hp = proxyHostApp(reqHost(req));
+  const pn = new URL(req.url, "http://x").pathname;
+  if (hp) {
+    if (appGateOn(hp.id) && !appPublic(hp.id, pn) && !authed(req)) return sock.destroy();
+    return proxyUpgrade(req, sock, head, hp.port, "");
+  }
+  const a = proxyPathTarget(pn);
+  if (a) {
+    if (appGateOn(a.id) && !appPublic(a.id, pn.slice(a.path.length) || "/") && !authed(req)) return sock.destroy();
+    return proxyUpgrade(req, sock, head, a.port, a.path);
+  }
   sock.destroy();
 }
 // =====================================================================
@@ -5589,6 +5664,17 @@ async function handleApi(req, res, url) {
     logActivity(req, "Login berhasil", uaLabel(req.headers["user-agent"]));
     tgEvent(d, "login", `🔑 <b>LOGIN PANEL</b>\n${escHtml(uaLabel(req.headers["user-agent"]))} dari IP <code>${escHtml(clientIp(req))}</code>`);
     return send(res, 200, { ok: true }, { "Set-Cookie": `gerbangku=${t}; ${cookieFlags(req)}; Max-Age=${30 * 86400}` });
+  }
+  // Dari panel utama ke aplikasi di subdomain: tiket sekali pakai, lalu aplikasi membuat sesinya sendiri
+  if (p === "/api/app-ticket" && method === "GET") {
+    if (!authed(req)) return send(res, 401, { error: "Sesi berakhir. Silakan login lagi." });
+    let to;
+    try { to = new URL(String(url.searchParams.get("to") || "")); } catch (e) { return send(res, 400, "Alamat tidak valid"); }
+    const h = to.hostname.toLowerCase();
+    if (!/^https?:$/.test(to.protocol) || !proxyHostApp(h)) return send(res, 400, "Alamat bukan aplikasi panel ini");
+    const nx = to.pathname + to.search;
+    res.writeHead(302, { Location: `${to.protocol}//${to.host}/__gerbangku/masuk?t=${appTicket(h)}&next=${encodeURIComponent(nx)}`, "Cache-Control": "no-store" });
+    return res.end();
   }
   if (p === "/api/logout" && method === "POST") {
     if (authed(req)) logActivity(req, "Logout", "");
@@ -6959,10 +7045,34 @@ async function appHandler(req, res) {
   try {
     const url = new URL(req.url, "http://localhost");
     if (gwHostRoute(req, res)) return;
-    const hp = proxyHostTarget(reqHost(req));
-    if (hp) return proxyRequest(req, res, hp, "");
+    const host = reqHost(req);
+    const hp = proxyHostApp(host);
+    if (hp) {
+      // Masuk dengan tiket dari panel utama: buat sesi untuk subdomain ini
+      if (url.pathname === "/__gerbangku/masuk") {
+        const nx = String(url.searchParams.get("next") || "/");
+        if (!appTicketUse(String(url.searchParams.get("t") || ""), host)) return send(res, 403, "Tiket tidak berlaku. Buka aplikasi lagi dari panel.");
+        const tok = newSession(req);
+        res.writeHead(302, { Location: nx.startsWith("/") && !nx.startsWith("//") ? nx : "/", "Set-Cookie": `gerbangku=${tok}; ${cookieFlags(req)}; Max-Age=${30 * 86400}`, "Cache-Control": "no-store" });
+        return res.end();
+      }
+      const ok = authed(req);
+      if (appGateOn(hp.id) && !ok && !appPublic(hp.id, url.pathname)) {
+        const d = loadData();
+        const main = panelPublicUrl(settings(d), d);
+        const html = req.method === "GET" && /text\/html/.test(String(req.headers.accept || ""));
+        if (!html || !main) return send(res, 401, { error: "Login panel dulu." });
+        res.writeHead(302, { Location: main.replace(/\/$/, "") + "/?next=" + encodeURIComponent(`${req.socket.encrypted ? "https" : "http"}://${req.headers.host}${req.url}`), "Cache-Control": "no-store" });
+        return res.end();
+      }
+      return proxyRequest(req, res, hp.port, "", ok ? "admin" : "");
+    }
     const ap = proxyPathTarget(url.pathname);
-    if (ap) return proxyRequest(req, res, ap.port, ap.path);
+    if (ap) {
+      const ok = authed(req);
+      if (appGateOn(ap.id) && !ok && !appPublic(ap.id, url.pathname.slice(ap.path.length) || "/")) return appLoginRedirect(req, res, req.url);
+      return proxyRequest(req, res, ap.port, ap.path, ok ? "admin" : "");
+    }
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
     if (url.pathname === "/" || url.pathname === "/index.html") {
       const h = {

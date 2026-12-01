@@ -67,7 +67,7 @@ Ringkasan alamat dan PSK juga disimpan di `/root/gerbangku-info.txt` (hanya root
 
 ## Aplikasi
 
-Dipasang dan dilepas dari menu **Aplikasi** di panel. Setiap aplikasi punya repo dan lisensinya sendiri.
+Dipasang dan dilepas dari menu **Aplikasi** di panel. Setiap aplikasi punya repo dan lisensinya sendiri. Aplikasi yang mengikuti [kontrak aplikasi](docs/kontrak-aplikasi.md) cukup login sekali di panel: membuka aplikasi tanpa login panel diarahkan ke halaman login panel dulu, kecuali halaman publiknya (misalnya portal pelanggan).
 
 | Aplikasi | Keterangan |
 |---|---|
@@ -99,6 +99,7 @@ cd /root/gerbangku && git pull && bash install-panel.sh
 | `panel/server.js` | Server panel (Node.js, tanpa dependensi tambahan) |
 | `panel/public/index.html` | Tampilan panel |
 | `cek.sh`, `ringkasan.sh`, `bersihkan.sh` | Alat bantu di VPS |
+| `docs/kontrak-aplikasi.md` | Aturan untuk aplikasi tambahan (mode add-on, login lewat panel, API panel) |
 
 ## Rencana
 
