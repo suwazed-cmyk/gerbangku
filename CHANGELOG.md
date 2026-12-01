@@ -2,6 +2,11 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.11
+- Teks GenieACS, URL ACS, dan Summon di panel inti hanya muncul bila GenieACS terpasang; selebihnya memakai bahasa umum (VPN, LAN, aplikasi)
+- Subdomain GenieACS di Domain & HTTPS hanya ditawarkan bila GenieACS terpasang
+- README: akses antar router dan pemasangan ulang script sekali tempel
+
 ## 0.4.10
 - Pengaturan → Jaringan: tombol Akses antar router (bawaan diizinkan); mematikannya hanya mengubah firewall VPS, script MikroTik tidak berubah
 - Perangkat WireGuard (HP/laptop) tetap bisa membuka semua router

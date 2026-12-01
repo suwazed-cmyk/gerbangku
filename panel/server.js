@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.10";
+const VERSION = "0.4.11";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -2981,7 +2981,8 @@ async function cfRollback(job) {
 const SUB_DEF = { "panel-acs": "ont", bilingku: "billing" };
 function subServices(d) {
   d = d || loadData();
-  const out = { acs: { label: "GenieACS", port: () => readGenieUiPort() || 3000, def: "acs", stdOnly: false } };
+  // Subdomain GenieACS hanya ditawarkan bila GenieACS terpasang di VPS ini
+  const out = genieOn() ? { acs: { label: "GenieACS", port: () => readGenieUiPort() || 3000, def: "acs", stdOnly: false } } : {};
   for (const [id, a] of Object.entries(ADDONS)) {
     if (a.kind !== "aplikasi" || !addonInstalled(d, id)) continue;
     // Aplikasi hanya mendengar di 127.0.0.1, jadi subdomainnya dilayani panel lewat port web (80/443)
@@ -4999,7 +5000,7 @@ function stdPortCheck(d, http, https) {
     if (!Number.isInteger(v) || v < 1 || v > 65535) return `Port ${k} harus angka 1-65535.`;
     if (v === PORT) return `Port ${v} dipakai panel sendiri (cadangan).`;
     const special = [22, 25, 53, 500, 1701, 3000, 4500, 5432, 7547, 7557, 7567, 9993, 27017];
-    if (special.includes(v)) return `Port ${v} dipakai layanan lain di VPS (SSH, VPN, GenieACS, database, atau ZeroTier).`;
+    if (special.includes(v)) return `Port ${v} dipakai layanan lain di VPS (SSH, VPN, atau aplikasi).`;
     if (v >= FWD_AUTO_START && v < FWD_AUTO_START + 5000 && usedPublicPorts(d).has(v)) return `Port ${v} sudah dipakai port forwarding router.`;
   }
   if (http === https) return "Port HTTP dan HTTPS tidak boleh sama.";
