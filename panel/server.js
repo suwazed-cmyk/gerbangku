@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.6.6";
+const VERSION = "0.6.7";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -5703,7 +5703,8 @@ async function vpsHealth(d) {
   }
   if (addonInstalled(d, "zerotier")) units.push(["zerotier-one", "ZeroTier"]);
   if (addonInstalled(d, "wireguard")) units.push([`wg-quick@${WG_IFACE}`, "WireGuard"]);
-  for (const [id, a] of Object.entries(ADDONS)) if (a.kind === "aplikasi" && addonInstalled(d, id)) units.push([`addon-${id}`, a.name]);
+  // Nama layanan tiap aplikasi: NOC Monitor = mikrotik-monitor, ACS-Pro/ACS TR-069 = genieacs-ui, lainnya addon-<id>
+  for (const [id, a] of Object.entries(ADDONS)) if (a.kind === "aplikasi" && addonInstalled(d, id)) units.push([a.unit || (a.genie ? "genieacs-ui" : `addon-${id}`), a.name]);
   out.services = [];
   for (const [unit, label] of units) {
     const u = DRY_RUN && unit === "gerbangku" ? { loaded: true, active: true } : await unitInfo(unit);
