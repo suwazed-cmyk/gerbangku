@@ -1499,6 +1499,13 @@ if (!LANG) LANG = String(navigator.language || "").toLowerCase().startsWith("id"
 Object.assign(I18N.en, {
   "Semua beres. MikroTik dan perangkat LAN-nya bisa diremote lewat VPN.": "All good. The MikroTik and its LAN devices can be reached remotely over the VPN.",
   "Semua beres. MikroTik bisa diremote lewat VPN.": "All good. The MikroTik can be reached remotely over the VPN.",
+  "Akses antar router": "Access between routers",
+  "Diizinkan": "Allowed",
+  "Dimatikan": "Off",
+  "Perangkat di LAN satu router bisa membuka IP virtual dan IP VPN router lain lewat VPS. Perangkat WireGuard (HP/laptop) tetap bisa membuka semua router.": "Devices on one router's LAN can open other routers' virtual and VPN IPs through the VPS. WireGuard devices (phone/laptop) can still open every router.",
+  "Izinkan akses antar router": "Allow access between routers",
+  "Akses antar router diizinkan": "Access between routers allowed",
+  "Akses antar router dimatikan": "Access between routers turned off",
   "Semua beres. MikroTik dan perangkat LAN-nya bisa diremote lewat VPN. GenieACS dapat menjangkau ONT di router ini.": "All good. The MikroTik and its LAN devices can be reached remotely over the VPN. GenieACS can reach the ONTs on this router.",
   "Semua beres. MikroTik bisa diremote lewat VPN. GenieACS dapat menjangkau ONT di router ini.": "All good. The MikroTik can be reached remotely over the VPN. GenieACS can reach the ONTs on this router.",
 });
@@ -3295,11 +3302,25 @@ function setNet(b) {
         <div class="err" id="vpkErr"></div>
         <div class="form-actions"><button class="btn pri" id="vpkSave">Simpan</button></div>
       </form>
-    </div></div>
+    </div>
+    <div class="card"><div class="ch"><h2>Akses antar router</h2>${STATE.settings.interSite ? `<span class="pill ok">Diizinkan</span>` : `<span class="pill wait">Dimatikan</span>`}</div><form class="cb" id="isForm" style="padding-top:4px">
+      <p style="color:var(--text-2);margin:0">Perangkat di LAN satu router bisa membuka IP virtual dan IP VPN router lain lewat VPS. Perangkat WireGuard (HP/laptop) tetap bisa membuka semua router.</p>
+      <label class="check" style="margin-top:14px"><input id="sInterSite" type="checkbox" ${STATE.settings.interSite ? "checked" : ""}>Izinkan akses antar router</label>
+      <div class="err" id="isErr"></div>
+      <div class="form-actions"><button class="btn pri">Simpan</button></div>
+    </form></div></div>
     <div class="set-col" id="netVpn"></div></div>`;
   vpkInit(V);
   vpkBind();
   setVpn($("#netVpn"));
+  $("#isForm").onsubmit = async (e) => {
+    e.preventDefault(); $("#isErr").textContent = "";
+    const on = $("#sInterSite").checked;
+    if (on === !!STATE.settings.interSite) { toast("Tidak ada perubahan"); return; }
+    const btn = $("#isForm button"); busyBtn(btn, true);
+    try { await api("/api/settings", { method: "PUT", body: { interSite: on } }); await load(); route(); toast(on ? "Akses antar router diizinkan" : "Akses antar router dimatikan"); }
+    catch (err) { $("#isErr").textContent = err.message; busyBtn(btn, false); }
+  };
   $("#vpkForm").onsubmit = (e) => {
     e.preventDefault(); $("#vpkErr").textContent = "";
     const v = vpkValue();

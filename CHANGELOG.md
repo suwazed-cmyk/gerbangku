@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.4.10
+- Pengaturan → Jaringan: tombol Akses antar router (bawaan diizinkan); mematikannya hanya mengubah firewall VPS, script MikroTik tidak berubah
+- Perangkat WireGuard (HP/laptop) tetap bisa membuka semua router
+
 ## 0.4.9
 - Ringkasan Tes koneksi sesuai yang dites: MikroTik dan perangkat LAN bisa diremote lewat VPN; GenieACS hanya disebut bila aplikasinya terpasang
 
