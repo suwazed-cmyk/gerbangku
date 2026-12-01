@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.6.2
+- Pilihan IP virtual menandai subnet yang sudah dipakai router lain ("— dipakai NAMA") dan tidak bisa dipilih
+
 ## 0.6.1
 - Kartu aplikasi hanya menampilkan "Pembaruan tersedia" dan versinya; rincian perubahan tampil saat Perbarui diklik
 - Rincian perubahan tidak lagi terpotong di tengah kalimat

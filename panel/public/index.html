@@ -2934,7 +2934,13 @@ async function loadVirtFree() {
   const cur = sel.dataset.cur;
   const opts = [];
   if (!cur) opts.push(`<option value="">${list.length ? `Otomatis (${esc(list[0])})` : "Rentang penuh"}</option>`);
-  for (const c of list) opts.push(`<option value="${esc(c)}">${esc(c)}${c === cur ? " (sekarang)" : ""}</option>`);
+  // Subnet kosong dan yang sudah dipakai router lain, urut menurut alamat; yang terpakai tidak bisa dipilih
+  const ipN = (c) => c.split("/")[0].split(".").reduce((a, x) => a * 256 + Number(x), 0);
+  const all = list.map((c) => ({ c })).concat((r.used || []).map((u) => ({ c: u.subnet, by: u.by })));
+  const lastFree = list.length ? ipN(list[list.length - 1]) : -1;
+  all.filter((x) => !x.by || ipN(x.c) <= lastFree).sort((a, b) => ipN(a.c) - ipN(b.c)).forEach((x) => opts.push(x.by
+    ? `<option value="" disabled>${esc(x.c)} — dipakai ${esc(x.by)}</option>`
+    : `<option value="${esc(x.c)}">${esc(x.c)}${x.c === cur ? " (sekarang)" : ""}</option>`));
   if (cur && !list.includes(cur)) opts.unshift(`<option value="">Otomatis (${esc(list[0] || "rentang penuh")})</option>`);
   sel.innerHTML = opts.join("");
   if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;

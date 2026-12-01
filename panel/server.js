@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.6.1";
+const VERSION = "0.6.2";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -6171,7 +6171,16 @@ async function handleApi(req, res, url) {
     const except = String(url.searchParams.get("except") || "");
     const V = vcfg(d);
     if (pre < V.range.prefix) return send(res, 200, { range: V.text, list: [], note: `LAN /${pre} lebih besar dari rentang IP virtual ${V.text}.` });
-    return send(res, 200, { range: V.text, list: vFreeList(d, pre, { except, max: 256 }) });
+    // Subnet yang sudah dipakai router lain ikut dikirim agar bisa ditandai di pilihan
+    const sz = Math.pow(2, 32 - pre);
+    const end = vLimit(V);
+    const others = d.sites.filter((s) => s.id !== except).map((s) => ({ c: parseCidr(s.virtualSubnet), name: s.name })).filter((x) => x.c);
+    const used = [];
+    for (let net = V.range.net, n = 0; net + sz <= end && n < 512; net += sz, n++) {
+      const hit = others.find((o) => overlap(o.c, { net, size: sz }));
+      if (hit) used.push({ subnet: intToIp(net) + "/" + pre, by: hit.name });
+    }
+    return send(res, 200, { range: V.text, list: vFreeList(d, pre, { except, max: 256 }), used });
   }
   if (p === "/api/virtual" && method === "PUT") {
     const d = loadData();
