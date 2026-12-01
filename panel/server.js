@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.4.9";
+const VERSION = "0.4.10";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -5809,6 +5809,7 @@ async function handleApi(req, res, url) {
         pskSet: !!st.psk,
         psk: st.psk,
         useIpsec: st.useIpsec,
+        interSite: !(d.settings && d.settings.interSite === false),
         genie: genieOn(),
         genieCidr: st.genieCidr,
         virtualPool: vcfg(d).text,
@@ -6890,6 +6891,12 @@ async function handleApi(req, res, url) {
       logs.push(["IPsec " + (body.useIpsec ? "diaktifkan" : "dimatikan"), ""]);
       d.settings.useIpsec = !!body.useIpsec;
     }
+    let fwChanged = false;
+    if (body.interSite !== undefined && !!body.interSite !== !(d.settings.interSite === false)) {
+      logs.push(["Akses antar router " + (body.interSite ? "diizinkan" : "dimatikan"), ""]);
+      d.settings.interSite = !!body.interSite;
+      fwChanged = true;
+    }
     if (body.lang !== undefined && ["id", "en"].includes(body.lang) && body.lang !== (d.settings.lang || "")) {
       logs.push(["Bahasa diubah", body.lang === "en" ? "English" : "Indonesia"]);
       d.settings.lang = body.lang;
@@ -6927,6 +6934,7 @@ async function handleApi(req, res, url) {
       return send(res, 200, { ok: true, tunnelChanged: true });
     }
     if (virtRemoved) await applyAll(d, virtRemoved);
+    else if (fwChanged) await applyFirewall(d);
     return send(res, 200, { ok: true });
   }
 
