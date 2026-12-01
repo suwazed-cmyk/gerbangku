@@ -114,7 +114,7 @@ Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pemb
 - Script hapus router ikut diperbaiki
 
 ## 0.4.5
-- Setiap router memakai satu komentar sendiri di MikroTik: gerbangku-<nama router>, misalnya gerbangku-nangahale
+- Setiap router memakai satu komentar sendiri di MikroTik: gerbangku-<nama router>, misalnya gerbangku-router1
 - Hapus persis komentar router itu: /interface, route, NAT, dan firewall masing-masing satu baris, tanpa memilih jenis VPN
 - Ganti jalur VPN cukup satu script; jalur lama ikut terhapus
 

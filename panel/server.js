@@ -847,7 +847,7 @@ function allocTunnelIp(d, exceptId) {
 // Semua isi script berada di satu blok { }: bila pemeriksaan bentrok gagal, tidak ada yang diubah,
 // baik script di-paste di terminal maupun dijalankan lewat /import.
 // Semua yang dibuat script untuk satu router memakai satu komentar: gerbangku-<id router>,
-// misalnya gerbangku-nangahale (dari user VPN, tetap walau router di-rename). Hapusnya persis komentar itu.
+// misalnya gerbangku-router1 (dari user VPN, tetap walau router di-rename). Hapusnya persis komentar itu.
 const MT_IFACES = [L2TP_IFACE_MT, WG_IFACE_MT, ZT_IFACE_MT].concat(OLD_IFACES_MT);
 const mtq = (x) => String(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$");
 // Teks bebas (nama router, nama panel) di script: tanpa baris baru/karakter kontrol;
