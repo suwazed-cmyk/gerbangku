@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.6.4
+- NOC Monitor: router panel dipilih dari daftar saat Tambah router (tidak lagi masuk otomatis)
+
 ## 0.6.3
 - Petunjuk NOC Monitor: cukup hidupkan SNMP di MikroTik (/snmp set enabled=yes), tanpa script
 

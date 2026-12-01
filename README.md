@@ -75,7 +75,7 @@ Dipasang dan dilepas dari menu **Aplikasi** di panel. Setiap aplikasi punya repo
 | Bilingku | Billing PPPoE & hotspot MikroTik ([repo](https://github.com/suwazed-cmyk/bilingku), GPL-2.0) |
 | ACS-Pro (GenieACS) | ACS TR-069 untuk ONT dengan patch IP virtual: Summon lewat NETMAP, rentang diatur panel, ONT melapor lewat VPN, login cukup di panel ([repo](https://github.com/suwazed-cmyk/acspro), AGPL-3.0). Butuh Ubuntu 22.04/24.04 atau Debian 12 |
 | ACS TR-069 (GenieACS asli) | GenieACS asli (UI bawaan) dengan patch IP virtual, alternatif ACS-Pro ([repo](https://github.com/suwazed-cmyk/acs-tr069)). Tidak bisa dipasang bersamaan dengan ACS-Pro |
-| NOC Monitor | Monitoring router MikroTik (SNMP, latensi, alert Telegram) lewat VPN; router dari panel ditambah otomatis ([repo](https://github.com/suwazed-cmyk/noc-monitoring)) |
+| NOC Monitor | Monitoring router MikroTik (SNMP, latensi, alert Telegram) lewat VPN; router dari panel dipilih dari daftar ([repo](https://github.com/suwazed-cmyk/noc-monitoring)) |
 
 ## Perintah di VPS
 
