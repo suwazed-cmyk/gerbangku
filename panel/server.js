@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.6.8";
+const VERSION = "0.7.0";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -3054,7 +3054,7 @@ async function cfRollback(job) {
 }
 
 // ---------- Subdomain layanan (GenieACS + aplikasi aplikasi yang terpasang) ----------
-const SUB_DEF = { "panel-acs": "ont", bilingku: "billing", noc: "noc" };
+const SUB_DEF = { "panel-acs": "ont", bilingku: "billing", noc: "noc", vpsguard: "vps" };
 function subServices(d) {
   d = d || loadData();
   // Subdomain GenieACS hanya ditawarkan bila GenieACS terpasang di VPS ini
@@ -3553,6 +3553,30 @@ function readNocPort() {
     return 0;
   }
 }
+ADDONS.vpsguard = {
+  kind: "aplikasi",
+  name: "VPS Guard",
+  icon: "shield",
+  color: "rose",
+  tagline: "Dasbor keamanan VPS: serangan SSH, port terbuka, layanan, sistem.",
+  features: ["Percobaan login SSH per jam, IP & username terbanyak", "Login berhasil, IP baru ditandai", "Port yang bisa diakses dari internet", "Hanya membaca · login cukup di panel"],
+  desc: "Memantau keamanan VPS ini: serangan dan login SSH, pengaturan SSH dan fail2ban, port yang terbuka ke internet, status layanan, pembaruan keamanan, dan sumber daya. Versi ini hanya membaca dan tidak mengubah apa pun di server.",
+  note: "Pemasangan kurang dari 1 menit (cukup Python 3).",
+  license: "Gratis dipakai, tidak boleh dijual.",
+  repo: process.env.GERBANGKU_REPO_VPSGUARD || "https://github.com/suwazed-cmyk/vps-guard.git",
+  port: 2130,
+  path: "/vps",
+  installer: "install.sh --addon",
+  unit: "vps-guard",
+  dataDir: ROOT + "/opt/vps-guard",
+  readPort: () => {
+    try {
+      return Number(JSON.parse(fs.readFileSync(ROOT + "/opt/vps-guard/data/config.json", "utf8")).port) || 0;
+    } catch (e) {
+      return 0;
+    }
+  },
+};
 // Aplikasi GenieACS (ACS-Pro / ACS TR-069) yang terpasang lewat panel; keduanya tidak bisa bersamaan
 function genieApp(d) {
   return Object.keys(ADDONS).find((k) => ADDONS[k].genie && addonInstalled(d, k)) || "";
@@ -3561,6 +3585,7 @@ function genieApp(d) {
 function addonPort(id) {
   if (ADDONS[id] && ADDONS[id].genie) return readGenieUiPort() || ADDONS[id].port;
   if (id === "noc") return readNocPort() || ADDONS.noc.port;
+  if (ADDONS[id] && ADDONS[id].readPort) return ADDONS[id].readPort() || ADDONS[id].port;
   return ADDONS[id] ? ADDONS[id].port : 0;
 }
 const RESERVED_PATHS = ["/api", "/index.html", "/.well-known"];
@@ -3956,6 +3981,16 @@ async function addonCheck(id) {
     const n = (cfg.routers || []).filter((r) => r.managed === "gerbangku").length;
     add("Router dari panel", null, `${n} dari ${d.sites.length} router dipantau NOC`, n < d.sites.length ? "Tambah di NOC: Pengaturan › Router › Tambah Router › Sumber router" : "");
     add("SNMP di router", null, "Hidupkan di tiap MikroTik: /snmp set enabled=yes", "");
+    return out;
+  }
+  if (id === "vpsguard") {
+    const st = (await run("systemctl", ["is-active", a.unit])).out.trim();
+    add(`Layanan ${a.name}`, st === "active", st || "tidak ada", st === "active" ? "" : `systemctl restart ${a.unit} · journalctl -u ${a.unit} -n 50`);
+    const port = addonPort(id);
+    const c = await httpCode({ port, path: "/healthz" });
+    add(`Web ${a.name} (port ${port})`, c === 200, c ? `HTTP ${c}` : "Tidak menjawab", c === 200 ? "" : `journalctl -u ${a.unit} -n 50`);
+    const pth = addonPath(d, id);
+    add(`Alamat ${pth}/ di panel`, !!proxyPathTarget(pth + "/"), "Login cukup di panel", proxyPathTarget(pth + "/") ? "" : "Klik Perbarui");
     return out;
   }
   if (a.genie) {
@@ -4551,6 +4586,85 @@ function nocRemoveSteps(purge) {
     },
   ];
 }
+// Aplikasi Python sederhana (VPS Guard): unduh & penghubung panel seperti ACS-Pro, lalu install.sh --addon
+function pyAppInstallSteps(id, req, opts) {
+  const a = ADDONS[id];
+  const dir = addonDir(id);
+  const update = opts && opts.update;
+  const base = acsproInstallSteps(id, req, opts);
+  return [
+    {
+      label: "Periksa sistem",
+      weight: 1,
+      run: async () => {
+        const d = loadData();
+        if (!d.settings.addonKey) return { error: "Kunci aplikasi belum ada, restart panel lalu coba lagi" };
+        const py = await run("python3", ["--version"]);
+        return { detail: py.code === 0 ? py.out.trim() || py.err.trim() : "Python 3 akan dipasang" };
+      },
+    },
+    base[1],
+    base[2],
+    {
+      label: update ? `Perbarui ${a.name}` : `Pasang ${a.name}`,
+      weight: 3,
+      run: async (job) => {
+        const r = await runDetached(job, id, `cd ${dir} && bash ${dir}/${a.installer}`, { cwd: dir, timeoutMs: 10 * 60 * 1000 });
+        if (r.code !== 0) return { error: `Pemasangan ${a.name} gagal (lihat log). Cek di VPS: journalctl -u ${a.unit} -n 50` };
+        return { detail: `Port lokal ${addonPort(id)}` };
+      },
+    },
+    {
+      label: "Daftarkan di panel",
+      weight: 1,
+      run: async () => {
+        const d = loadData();
+        const A = (d.settings.addons = d.settings.addons || {});
+        A[id] = Object.assign({}, A[id] || {}, { installed: true, path: addonPath(d, id), at: (A[id] && A[id].at) || new Date().toISOString(), updatedAt: new Date().toISOString() });
+        saveData(d);
+        const c = await httpCode({ port: addonPort(id), path: "/healthz" });
+        if (!DRY_RUN && c !== 200) return { ok: null, detail: `${a.name} belum menjawab`, hint: `journalctl -u ${a.unit} -n 50` };
+        return { detail: `Buka di ${addonPath(d, id)}/` };
+      },
+    },
+  ];
+}
+function pyAppRemoveSteps(id, purge) {
+  const a = ADDONS[id];
+  return [
+    {
+      label: `Hentikan ${a.name}`,
+      run: async () => {
+        await run("systemctl", ["disable", "--now", a.unit]);
+        try { fs.unlinkSync(`${SYSTEMD_DIR}/${a.unit}.service`); } catch (e) { /* sudah tidak ada */ }
+        await run("systemctl", ["daemon-reload"]);
+        return {};
+      },
+    },
+    {
+      label: purge ? "Hapus aplikasi dan data" : "Simpan data",
+      run: async () => {
+        if (purge) {
+          fs.rmSync(addonDir(id), { recursive: true, force: true });
+          fs.rmSync(a.dataDir, { recursive: true, force: true });
+          return { detail: `${a.dataDir} dihapus` };
+        }
+        fs.rmSync(addonDir(id), { recursive: true, force: true });
+        return { detail: `Data tetap di ${a.dataDir}/data; dipakai lagi jika dipasang ulang` };
+      },
+    },
+    {
+      label: "Nonaktifkan di panel",
+      run: async () => {
+        const d = loadData();
+        const A = (d.settings.addons = d.settings.addons || {});
+        A[id] = Object.assign({}, A[id] || {}, { installed: false, removedAt: new Date().toISOString() });
+        saveData(d);
+        return { detail: `${a.name} dilepas` };
+      },
+    },
+  ];
+}
 // ONT menghubungi CWMP lewat VPN: izinkan port CWMP dari blok IP panel (IP virtual + jaringan VPN)
 let ACS_FW = "";
 async function acsFirewall(d) {
@@ -4563,6 +4677,7 @@ async function acsFirewall(d) {
 }
 function appSteps(id, action, req, purge) {
   if (id === "noc") return action === "remove" ? nocRemoveSteps(purge) : nocInstallSteps(req, { update: action === "update" });
+  if (id === "vpsguard") return action === "remove" ? pyAppRemoveSteps(id, purge) : pyAppInstallSteps(id, req, { update: action === "update" });
   if (ADDONS[id] && ADDONS[id].installer) return action === "remove" ? acsproRemoveSteps(id, purge) : acsproInstallSteps(id, req, { update: action === "update" });
   return action === "remove" ? phpRemoveSteps(id, purge) : phpInstallSteps(id, req, { update: action === "update" });
 }

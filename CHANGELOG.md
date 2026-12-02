@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.7.0
+- Aplikasi baru VPS Guard: dasbor keamanan VPS (serangan & login SSH, port terbuka ke internet, layanan, sistem)
+- VPS Guard dipasang dari menu Aplikasi, dibuka di /vps/, login cukup di panel; hanya membaca, tidak mengubah server
+
 ## 0.6.8
 - Logout otomatis berlaku juga saat tab aplikasi (NOC, ACS, dll.) dibiarkan terbuka: polling latar belakang aplikasi tidak lagi memperpanjang sesi; aktivitas nyata di aplikasi tetap dihitung
 - Halaman aplikasi ikut keluar (dimuat ulang ke login) begitu sesi panel berakhir
