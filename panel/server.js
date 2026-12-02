@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.7.0";
+const VERSION = "0.7.1";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -3558,9 +3558,10 @@ ADDONS.vpsguard = {
   name: "VPS Guard",
   icon: "shield",
   color: "rose",
-  tagline: "Dasbor keamanan VPS: serangan SSH, port terbuka, layanan, sistem.",
-  features: ["Percobaan login SSH per jam, IP & username terbanyak", "Login berhasil, IP baru ditandai", "Port yang bisa diakses dari internet", "Hanya membaca · login cukup di panel"],
-  desc: "Memantau keamanan VPS ini: serangan dan login SSH, pengaturan SSH dan fail2ban, port yang terbuka ke internet, status layanan, pembaruan keamanan, dan sumber daya. Versi ini hanya membaca dan tidak mengubah apa pun di server.",
+  tagline: "Keamanan VPS: serangan SSH, port terbuka, fail2ban, blokir IP, pembaruan.",
+  features: ["Serangan & login SSH, IP baru ditandai", "Saran tutup port berdasarkan lalu lintas nyata", "Satu klik: fail2ban, blokir IP, tutup port, pembaruan keamanan", "Setiap tindakan dikonfirmasi & dicatat · login cukup di panel"],
+  desc: "Memantau dan mengamankan VPS ini: serangan dan login SSH, port yang terbuka ke internet (dengan saran tutup berdasarkan pemakaian nyata), layanan, dan pembaruan keamanan. Tindakan satu klik: pasang fail2ban, blokir IP, tutup port dari internet, matikan login SSH dengan sandi, pasang pembaruan keamanan.",
+  cleanup: [ROOT + "/opt/vps-guard/vpsguard.py", "--hapus-firewall"],
   note: "Pemasangan kurang dari 1 menit (cukup Python 3).",
   license: "Gratis dipakai, tidak boleh dijual.",
   repo: process.env.GERBANGKU_REPO_VPSGUARD || "https://github.com/suwazed-cmyk/vps-guard.git",
@@ -4636,6 +4637,8 @@ function pyAppRemoveSteps(id, purge) {
       label: `Hentikan ${a.name}`,
       run: async () => {
         await run("systemctl", ["disable", "--now", a.unit]);
+        // Aturan firewall milik aplikasi (port ditutup, IP diblokir, penghitung) ikut dihapus
+        if (a.cleanup) await run("python3", a.cleanup);
         try { fs.unlinkSync(`${SYSTEMD_DIR}/${a.unit}.service`); } catch (e) { /* sudah tidak ada */ }
         await run("systemctl", ["daemon-reload"]);
         return {};

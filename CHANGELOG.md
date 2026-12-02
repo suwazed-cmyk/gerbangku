@@ -2,6 +2,10 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.7.1
+- VPS Guard: keterangan di menu Aplikasi diperbarui untuk tindakan satu klik (fail2ban, blokir IP, tutup port, pembaruan keamanan)
+- Melepas VPS Guard ikut menghapus aturan firewall miliknya (port ditutup, IP diblokir, penghitung)
+
 ## 0.7.0
 - Aplikasi baru VPS Guard: dasbor keamanan VPS (serangan & login SSH, port terbuka ke internet, layanan, sistem)
 - VPS Guard dipasang dari menu Aplikasi, dibuka di /vps/, login cukup di panel; hanya membaca, tidak mengubah server
