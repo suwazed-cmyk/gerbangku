@@ -2,6 +2,12 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.6.8
+- Logout otomatis berlaku juga saat tab aplikasi (NOC, ACS, dll.) dibiarkan terbuka: polling latar belakang aplikasi tidak lagi memperpanjang sesi; aktivitas nyata di aplikasi tetap dihitung
+- Halaman aplikasi ikut keluar (dimuat ulang ke login) begitu sesi panel berakhir
+- Aplikasi di subdomain kini ikut logout bila panel logout atau kedaluwarsa
+- WebSocket aplikasi tidak lagi menerima cookie sesi panel
+
 ## 0.6.7
 - Kesehatan VPS: NOC Monitor, ACS-Pro, dan ACS TR-069 tidak lagi salah terbaca "layanan mati" (nama layanan diperiksa dengan benar)
 

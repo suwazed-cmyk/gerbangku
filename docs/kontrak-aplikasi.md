@@ -89,7 +89,9 @@ Bila belum login panel:
 - permintaan lain dijawab `401 {"error": "Login panel dulu."}`;
 - path di `public` tetap diteruskan tanpa header login.
 
-Aplikasi di **subdomain** (misalnya `billing.domain.com`) memakai tiket sekali pakai dari panel utama untuk membuat sesinya sendiri. Aplikasi tidak perlu melakukan apa pun untuk ini.
+Aplikasi di **subdomain** (misalnya `billing.domain.com`) memakai tiket sekali pakai dari panel utama untuk membuat sesinya sendiri. Sesi itu terikat ke sesi panel: ikut berakhir saat panel logout atau kedaluwarsa. Aplikasi tidak perlu melakukan apa pun untuk ini.
+
+**Logout otomatis.** Polling dan XHR `GET` dari aplikasi tidak memperpanjang sesi panel; yang dihitung aktivitas hanya membuka halaman dan permintaan selain `GET`/`HEAD`. Panel menyisipkan `<script src="/__gerbangku/aktif.js">` ke halaman HTML aplikasi (respons 200 `text/html` tanpa kompresi; panel meminta `Accept-Encoding: identity` untuk navigasi halaman). Skrip itu melaporkan klik/ketik/gulir ke panel tiap menit dan memuat ulang halaman begitu sesi berakhir. Bila aplikasi memakai Content-Security-Policy, izinkan skrip dari `'self'`.
 
 Contoh pemeriksaan di Node.js:
 

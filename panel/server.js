@@ -52,7 +52,7 @@ const RETENTION_MS = 90 * 24 * 3600 * 1000; // riwayat & log disimpan 90 hari
 const DAY_MS = 24 * 3600 * 1000;
 const TIMEZONES = { "Asia/Jakarta": { label: "WIB", off: 7 }, "Asia/Makassar": { label: "WITA", off: 8 }, "Asia/Jayapura": { label: "WIT", off: 9 } };
 
-const VERSION = "0.6.7";
+const VERSION = "0.6.8";
 const DEFAULT_BRAND = "Gerbangku";
 const DEFAULT_TUNNEL_NET = "172.21.21.0/24";
 const XL2TPD_CONF = ROOT + "/etc/xl2tpd/xl2tpd.conf";
@@ -4968,16 +4968,16 @@ function appLoginRedirect(req, res, next) {
 }
 // Tiket sekali pakai untuk masuk ke aplikasi di subdomain (cookie panel tidak berlaku lintas subdomain)
 const APP_TICKETS = new Map();
-function appTicket(host) {
+function appTicket(host, sess) {
   const t = crypto.randomBytes(24).toString("hex");
-  APP_TICKETS.set(t, { host, exp: Date.now() + 60000 });
+  APP_TICKETS.set(t, { host, sess: sess || "", exp: Date.now() + 60000 });
   for (const [k, v] of APP_TICKETS) if (v.exp < Date.now()) APP_TICKETS.delete(k);
   return t;
 }
 function appTicketUse(t, host) {
   const v = APP_TICKETS.get(t);
   APP_TICKETS.delete(t);
-  return !!(v && v.host === host && v.exp >= Date.now());
+  return v && v.host === host && v.exp >= Date.now() && v.sess && sessions.has(v.sess) ? v.sess : "";
 }
 function proxyHostTarget(h) {
   const a = proxyHostApp(h);
@@ -5006,10 +5006,28 @@ function proxyRequest(req, res, port, prefix, user, id) {
   headers["x-forwarded-proto"] = proto;
   headers["x-forwarded-host"] = req.headers.host || "";
   if (prefix) headers["x-forwarded-prefix"] = prefix;
+  const inject = !!user && req.method === "GET" && appActive(req);
+  if (inject) headers["accept-encoding"] = "identity";
   const up = http.request({ host: "127.0.0.1", port, method: req.method, path: pathPart, headers }, (r) => {
     const h = Object.assign({}, r.headers);
     // Alihkan Location absolut ke path aplikasi
     if (prefix && h.location && h.location.startsWith("/")) h.location = prefix + h.location;
+    if (inject && r.statusCode === 200 && /^text\/html/i.test(String(h["content-type"] || "")) && !h["content-encoding"]) {
+      const bufs = [];
+      r.on("data", (b) => bufs.push(b));
+      r.on("end", () => {
+        let html = Buffer.concat(bufs).toString("utf8");
+        const tag = '<script src="/__gerbangku/aktif.js" defer></script>';
+        html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, tag + "</body>") : html + tag;
+        const out = Buffer.from(html, "utf8");
+        delete h["transfer-encoding"];
+        h["content-length"] = String(out.length);
+        res.writeHead(200, h);
+        res.end(out);
+      });
+      r.on("error", () => res.destroy());
+      return;
+    }
     res.writeHead(r.statusCode || 502, h);
     r.pipe(res);
   });
@@ -5024,7 +5042,16 @@ function proxyUpgrade(req, sock, head, port, prefix) {
     let pathPart = req.url;
     if (prefix && pathPart.startsWith(prefix)) pathPart = pathPart.slice(prefix.length) || "/";
     const lines = [`${req.method} ${pathPart} HTTP/${req.httpVersion}`];
-    for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const k = req.rawHeaders[i], kl = k.toLowerCase();
+      let v = req.rawHeaders[i + 1];
+      if (kl.startsWith("x-gerbangku-")) continue;
+      if (kl === "cookie") {
+        v = String(v).split(";").filter((x) => x.split("=")[0].trim() !== "gerbangku").join(";").trim();
+        if (!v) continue;
+      }
+      lines.push(`${k}: ${v}`);
+    }
     up.write(lines.join("\r\n") + "\r\n\r\n");
     if (head && head.length) up.write(head);
     sock.pipe(up);
@@ -5858,10 +5885,13 @@ function sessionsLoad() {
   }
 }
 sessionsLoad();
-function newSession(req) {
+// parent: sesi panel induk (untuk aplikasi di subdomain) — ikut berakhir saat induk logout/kedaluwarsa
+function newSession(req, parent) {
   const t = crypto.randomBytes(32).toString("hex");
   const n = Date.now();
-  sessions.set(tokHash(t), { created: n, last: n, seen: n, ip: clientIp(req), ua: String(req.headers["user-agent"] || "").slice(0, 300) });
+  const r = { created: n, last: n, seen: n, ip: clientIp(req), ua: String(req.headers["user-agent"] || "").slice(0, 300) };
+  if (parent) r.parent = parent;
+  sessions.set(tokHash(t), r);
   sessionsSave(true);
   return t;
 }
@@ -5873,18 +5903,28 @@ function getCookie(req, name) {
   }
   return "";
 }
-// Header X-Idle (detik sejak aktivitas terakhir di browser) dikirim halaman panel.
+// Header X-Idle (detik sejak aktivitas terakhir di browser) dikirim halaman panel dan skrip aktivitas aplikasi.
 // Penyegaran otomatis membawa nilai idle yang terus bertambah, jadi tidak memperpanjang sesi.
-function authed(req) {
+// passive: permintaan latar belakang aplikasi (polling/XHR) — hanya diperiksa, tidak memperpanjang sesi.
+function authed(req, passive) {
   const t = getCookie(req, "gerbangku");
   const k = t && tokHash(t);
   const r = k && sessions.get(k);
   if (!r) return false;
   const n = Date.now();
-  const hdr = req.headers["x-idle"];
-  const idle = hdr === undefined ? 0 : Math.max(0, parseInt(hdr, 10) || 0);
-  const act = Math.min(n, n - idle * 1000);
-  if (act > r.last) r.last = act;
+  const par = r.parent ? sessions.get(r.parent) : null;
+  if (r.parent && (!par || n - par.last > IDLE_MS)) {
+    sessions.delete(k);
+    sessionsSave();
+    return false;
+  }
+  if (!passive) {
+    const hdr = req.headers["x-idle"];
+    const idle = hdr === undefined ? 0 : Math.max(0, parseInt(hdr, 10) || 0);
+    const act = Math.min(n, n - idle * 1000);
+    if (act > r.last) r.last = act;
+    if (par && act > par.last) par.last = act;
+  }
   if (n - r.last > IDLE_MS) {
     sessions.delete(k);
     sessionsSave();
@@ -5907,15 +5947,15 @@ function sessionList(req) {
   const n = Date.now();
   const out = [];
   for (const [k, r] of sessions) {
-    if (n - r.last > IDLE_MS) continue;
+    if (n - r.last > IDLE_MS || r.parent) continue;
     out.push({ id: k.slice(0, 16), device: uaLabel(r.ua), mobile: /Android|iPhone|iPad|Mobile/.test(r.ua || ""), ip: r.ip || "", created: r.created || null, last: r.last, seen: r.seen || r.last, current: k === req.sessKey });
   }
   return out.sort((a, b) => b.current - a.current || b.seen - a.seen);
 }
 function sessionsDrop(keep, idPrefix) {
   let n = 0;
-  for (const k of [...sessions.keys()]) {
-    if (k === keep) continue;
+  for (const [k, r] of [...sessions.entries()]) {
+    if (k === keep || (keep && r.parent === keep)) continue;
     if (idPrefix && !k.startsWith(idPrefix)) continue;
     sessions.delete(k);
     n++;
@@ -6088,7 +6128,7 @@ async function handleApi(req, res, url) {
     const h = to.hostname.toLowerCase();
     if (!/^https?:$/.test(to.protocol) || !proxyHostApp(h)) return send(res, 400, "Alamat bukan aplikasi panel ini");
     const nx = to.pathname + to.search;
-    res.writeHead(302, { Location: `${to.protocol}//${to.host}/__gerbangku/masuk?t=${appTicket(h)}&next=${encodeURIComponent(nx)}`, "Cache-Control": "no-store" });
+    res.writeHead(302, { Location: `${to.protocol}//${to.host}/__gerbangku/masuk?t=${appTicket(h, req.sessKey)}&next=${encodeURIComponent(nx)}`, "Cache-Control": "no-store" });
     return res.end();
   }
   if (p === "/api/logout" && method === "POST") {
@@ -7483,22 +7523,51 @@ async function handleApi(req, res, url) {
   return send(res, 404, { error: "Tidak ditemukan." });
 }
 
+// Permintaan dari halaman aplikasi yang dihitung sebagai aktivitas pengguna: membuka halaman atau aksi
+// (POST/PUT/DELETE). Polling/XHR GET dari aplikasi tidak memperpanjang sesi, supaya tab aplikasi yang
+// dibiarkan terbuka tidak menahan logout otomatis; aktivitas di dalam aplikasi dilaporkan skrip aktif.js.
+function appActive(req) {
+  if (!/^(GET|HEAD)$/.test(req.method)) return true;
+  const m = String(req.headers["sec-fetch-mode"] || "");
+  return m ? m === "navigate" : /text\/html/.test(String(req.headers.accept || ""));
+}
+// Skrip kecil yang disisipkan ke halaman aplikasi: melaporkan aktivitas (klik/ketik/gulir) ke panel dan
+// memuat ulang halaman begitu sesi berakhir, sehingga aplikasi ikut logout bersama panel.
+const APP_ACTIVITY_JS = `(function(){if(window.__gbkAktif)return;window.__gbkAktif=1;var last=Date.now();
+["mousedown","keydown","touchstart","wheel","scroll"].forEach(function(e){addEventListener(e,function(){last=Date.now()},{passive:true,capture:true})});
+function cek(){var idle=Math.floor((Date.now()-last)/1000);fetch("/__gerbangku/aktif",{method:"POST",credentials:"same-origin",headers:{"X-Idle":String(idle)},cache:"no-store"}).then(function(r){if(r.status===401)location.reload()}).catch(function(){})}
+setInterval(cek,60000);document.addEventListener("visibilitychange",function(){if(!document.hidden)cek()})})();`;
+function appSpecial(req, res, url) {
+  if (url.pathname === "/__gerbangku/aktif.js") {
+    res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff" });
+    res.end(APP_ACTIVITY_JS);
+    return true;
+  }
+  if (url.pathname === "/__gerbangku/aktif" && req.method === "POST") {
+    if (!authed(req)) send(res, 401, { error: "Sesi berakhir." });
+    else { const r = sessions.get(req.sessKey); send(res, 200, { remainMs: Math.max(0, IDLE_MS - (Date.now() - r.last)) }); }
+    return true;
+  }
+  return false;
+}
 async function appHandler(req, res) {
   try {
     const url = new URL(req.url, "http://localhost");
     if (gwHostRoute(req, res)) return;
+    if (url.pathname.startsWith("/__gerbangku/aktif") && appSpecial(req, res, url)) return;
     const host = reqHost(req);
     const hp = proxyHostApp(host);
     if (hp) {
       // Masuk dengan tiket dari panel utama: buat sesi untuk subdomain ini
       if (url.pathname === "/__gerbangku/masuk") {
         const nx = String(url.searchParams.get("next") || "/");
-        if (!appTicketUse(String(url.searchParams.get("t") || ""), host)) return send(res, 403, "Tiket tidak berlaku. Buka aplikasi lagi dari panel.");
-        const tok = newSession(req);
+        const par = appTicketUse(String(url.searchParams.get("t") || ""), host);
+        if (!par) return send(res, 403, "Tiket tidak berlaku. Buka aplikasi lagi dari panel.");
+        const tok = newSession(req, par);
         res.writeHead(302, { Location: nx.startsWith("/") && !nx.startsWith("//") ? nx : "/", "Set-Cookie": `gerbangku=${tok}; ${cookieFlags(req)}; Max-Age=${30 * 86400}`, "Cache-Control": "no-store" });
         return res.end();
       }
-      const ok = authed(req);
+      const ok = authed(req, !appActive(req));
       if (appGateOn(hp.id) && !ok && !appPublic(hp.id, url.pathname)) {
         const d = loadData();
         const main = panelPublicUrl(settings(d), d);
@@ -7511,7 +7580,7 @@ async function appHandler(req, res) {
     }
     const ap = proxyPathTarget(url.pathname);
     if (ap) {
-      const ok = authed(req);
+      const ok = authed(req, !appActive(req));
       if (appGateOn(ap.id) && !ok && !appPublic(ap.id, url.pathname.slice(ap.path.length) || "/")) return appLoginRedirect(req, res, req.url);
       return proxyRequest(req, res, ap.port, ap.path, ok ? "admin" : "", ap.id);
     }
