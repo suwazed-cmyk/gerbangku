@@ -1626,6 +1626,18 @@ dialog.gk-result .dlg-actions .btn{min-width:120px}
   .lang-sel select{width:auto;height:34px;min-height:34px;padding:0 24px 0 31px;border:1px solid var(--border);border-radius:var(--radius-sm);background-color:var(--surface);color:var(--text-2);font-size:13px;font-weight:550;cursor:pointer}
   /* login & wizard tanpa header: pemilih bahasa menempel di pojok kanan atas, posisinya sama dengan kontrol header */
   .login-lang{position:fixed;top:11px;right:28px;z-index:50;display:flex;margin:0}
+  /* login: tata letak sama dengan Bilingku / VPS Guard / NOC (logo + nama di dalam kartu, tanpa judul) */
+  .login-card{max-width:440px}
+  .login-card .login-box{padding:32px 30px 24px}
+  .login-box .brand{justify-content:flex-start;padding:0 0 22px;gap:14px;color:var(--head)}
+  .login-box .brand-mark{width:46px;height:46px;border-radius:11px}
+  .login-box .brand-mark svg{width:24px;height:24px}
+  .login-box .brand b{font-size:20px;font-weight:700;color:var(--head)}
+  .login-box .brand small{font-size:13px;color:var(--muted)}
+  .login-box label{font-weight:600}
+  .login-box input{min-height:44px;font-size:14.5px}
+  .login-box .btn{height:44px;margin-top:22px;font-size:15px}
+  .login-box .login-foot{margin-top:18px}
 </style>
 </head>
 <body>
@@ -1634,17 +1646,14 @@ dialog.gk-result .dlg-actions .btn{min-width:120px}
 <div id="loginView" class="login hidden">
   <div class="login-card">
     <div class="login-lang"><label class="lang-sel" title="Language / Bahasa" data-notr><span data-ic="globe"></span><select data-langsel aria-label="Language / Bahasa"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select></label></div>
-    <div class="brand"><span class="brand-mark" data-ic="shield"></span><span><b class="brand-name">Gerbangku</b><small>Control Panel</small></span></div>
     <form id="loginForm" class="login-box">
-      <h1 data-t>Masuk</h1>
-      <p data-t>Masukkan password admin panel.</p>
+      <div class="brand"><span class="brand-mark" data-ic="shield"></span><span><b class="brand-name">Gerbangku</b><small>Control Panel</small></span></div>
       <label for="lp" data-t>Password</label>
       <input id="lp" type="password" autocomplete="current-password" autofocus>
       <div class="err" id="loginErr"></div>
       <button class="btn pri" data-t>Masuk</button>
+      <div class="login-foot">WireGuard · L2TP · NETMAP · © 2026 suwazed</div>
     </form>
-    <div class="login-foot">WireGuard · L2TP · NETMAP</div>
-    <div class="login-foot login-copy">© 2026 suwazed</div>
   </div>
 </div>
 
@@ -5601,7 +5610,7 @@ async function wzNext() {
       setBrand(me.panelName);
       showLogin();
       $("#lp").value = "";
-      if (!$("#loginOk")) $("#loginForm").insertAdjacentHTML("afterbegin", `<div class="login-ok" id="loginOk">${ic("check")}<div><b>${t("Pemasangan selesai.")}</b> ${t("Masuk dengan password admin yang baru Anda buat.")}</div></div>`);
+      if (!$("#loginOk")) $("#loginForm .brand").insertAdjacentHTML("afterend", `<div class="login-ok" id="loginOk">${ic("check")}<div><b>${t("Pemasangan selesai.")}</b> ${t("Masuk dengan password admin yang baru Anda buat.")}</div></div>`);
       return;
     }
     WZ.step++; wzRender();

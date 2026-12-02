@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.8.1
+- Halaman masuk ditata sama dengan aplikasi lain: logo dan nama di dalam kartu, tanpa judul, kolom isian dan tombol lebih besar; ikon mata tetap di dalam kolom Password
+
 ## 0.8.0
 - Tampilan baru mengikuti sistem desain gk-ui (sama dengan VPS Guard): sidebar biru tua terkunci di kiri, header bersih, kartu KPI, tabel, terang dan gelap
 - Tata letak desktop 1280 px di semua layar (layar kecil diperkecil otomatis, tanpa geser ke samping); pemilih bahasa English/Bahasa Indonesia di header dan halaman login, bawaan English
