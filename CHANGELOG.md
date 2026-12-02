@@ -2,6 +2,12 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.8.0
+- Tampilan baru mengikuti sistem desain gk-ui (sama dengan VPS Guard): sidebar biru tua terkunci di kiri, header bersih, kartu KPI, tabel, terang dan gelap
+- Tata letak desktop 1280 px di semua layar (layar kecil diperkecil otomatis, tanpa geser ke samping); pemilih bahasa English/Bahasa Indonesia di header dan halaman login, bawaan English
+- Tambah/ubah router, ubah jalur VPN, port forwarding, dan pengaturan WireGuard kini halaman sendiri; setiap perubahan memakai pop-up konfirmasi lalu pop-up hasil
+- Dashboard berisi ringkasan dari setiap halaman; kotak cari menyaring isi halaman yang sedang dibuka
+
 ## 0.7.1
 - VPS Guard: keterangan di menu Aplikasi diperbarui untuk tindakan satu klik (fail2ban, blokir IP, tutup port, pembaruan keamanan)
 - Melepas VPS Guard ikut menghapus aturan firewall miliknya (port ditutup, IP diblokir, penghitung)
