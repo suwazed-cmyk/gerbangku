@@ -2,6 +2,9 @@
 
 Garis besar setiap versi. Panel menampilkan poin-poin ini di Pengaturan → Pembaruan.
 
+## 0.8.2
+- Menu samping: menu yang sedang dibuka kini berupa blok biru penuh dengan teks putih tebal, item menu sedikit lebih besar dan lega
+
 ## 0.8.1
 - Halaman masuk ditata sama dengan aplikasi lain: logo dan nama di dalam kartu, tanpa judul, kolom isian dan tombol lebih besar; ikon mata tetap di dalam kolom Password
 

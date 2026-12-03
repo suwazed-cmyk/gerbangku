@@ -1431,11 +1431,12 @@ dialog.gk-result .dlg-actions .btn{min-width:120px}
   .side .brand small{color:var(--nav-muted);font-size:11.5px;font-weight:400;line-height:1.2}
   .side-nav{flex:1;overflow:auto;padding:10px 10px 12px;scrollbar-width:thin;scrollbar-color:var(--nav-line) transparent}
   .nav-sec{padding:14px 10px 6px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--nav-muted)}
-  .nav{display:flex;align-items:center;gap:10px;width:100%;margin:1px 0;padding:8px 10px;min-height:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--nav-text);font-size:13.5px;font-weight:500;text-align:left}
+  .nav{display:flex;align-items:center;gap:11px;width:100%;margin:2px 0;padding:9px 12px;min-height:0;border:0;border-radius:9px;background:transparent;color:var(--nav-text);font-size:14px;font-weight:500;text-align:left}
   .nav>span:first-child{display:inline-flex;flex:none}
-  .nav svg{width:17px;height:17px;color:inherit;opacity:.85}
+  .nav svg{width:18px;height:18px;color:inherit;opacity:.85}
   .nav:hover{background:var(--nav-2);color:#fff}
-  .nav.on{background:var(--nav-2);color:#fff;font-weight:600;box-shadow:inset 3px 0 0 var(--primary)}
+  /* menu aktif: blok biru penuh, teks putih tebal (sama dengan aplikasi lain) */
+  .nav.on,.nav.on:hover{background:var(--primary);color:#fff;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.25)}
   .nav.on svg{color:#fff;opacity:1}
   .nav.on::before{display:none}
   .side-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--nav-line);font-size:11.5px;font-weight:400;color:var(--nav-muted)}
