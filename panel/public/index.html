@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#0f172a">
 <title>Gerbangku Lite</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 24V12l7-5 7 5v12h-5v-7h-4v7z' fill='white'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='white' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6l-8-3z'/%3E%3Ccircle cx='12' cy='11' r='2'/%3E%3Cpath d='M12 13v3'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="/assets/gk-ui.css">
 <link rel="stylesheet" href="/assets/bk.css">
 <script src="/assets/theme.js"></script>
@@ -26,6 +26,8 @@
 .authbox.lgn{padding:38px 32px 30px;text-align:center;border-radius:14px}
 .lgn-ic{width:56px;height:56px;margin:0 auto 16px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:var(--primary-50);color:var(--primary)}
 .lgn-ic .ic{width:28px;height:28px;stroke-width:2}
+.lgn-ic.gk-mark{background:var(--primary);color:#fff}
+.gk-mark .ic{stroke-width:2.2}
 .authbox.lgn h1.lgn-t{font-size:20px;font-weight:700;margin:0 0 4px}
 .lgn-s{margin:0 0 26px;color:var(--muted);font-size:13.5px}
 .fl{position:relative;margin-bottom:16px;text-align:left}
@@ -420,7 +422,7 @@ table.readme td:first-child{min-width:128px;width:34%}
   <div class="bk-lang"><button type="button" class="icon-btn" id="btnTheme2" title="Tema terang/gelap"><svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5 1.5 3h-3L12 2Zm0 20-1.5-3h3L12 22ZM2 12l3-1.5v3L2 12Zm20 0-3 1.5v-3L22 12ZM4.9 4.9l3.2 1.1-2.1 2.1-1.1-3.2Zm14.2 14.2-3.2-1.1 2.1-2.1 1.1 3.2Zm0-14.2-1.1 3.2-2.1-2.1 3.2-1.1ZM4.9 19.1l1.1-3.2 2.1 2.1-3.2 1.1Z"/></svg><svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14.5A9 9 0 0 1 9.5 3a9 9 0 1 0 11.5 11.5Z"/></svg></button></div>
   <div class="authwrap">
     <form class="authbox lgn" id="authForm" autocomplete="on">
-      <div class="lgn-ic" data-ic="lock"></div>
+      <div class="lgn-ic gk-mark" data-ic="brand"></div>
       <h1 class="lgn-t">Gerbangku Lite</h1>
       <p class="lgn-s" id="authText">Masukkan password untuk masuk</p>
       <div class="fl">
@@ -442,7 +444,7 @@ table.readme td:first-child{min-width:128px;width:34%}
 <!-- ============================ aplikasi ============================ -->
 <div class="gk-app" id="app" hidden>
   <aside class="gk-side">
-    <a class="gk-brand" href="#/"><span class="gk-mark bk-mark" data-ic="shield"></span><span><b>Gerbangku</b><small>L2TP &amp; Port Forward</small></span></a>
+    <a class="gk-brand" href="#/"><span class="gk-mark bk-mark" data-ic="brand"></span><span><b>Gerbangku</b><small>L2TP &amp; Port Forward</small></span></a>
     <nav class="gk-nav bk-tree" id="sideNav" aria-label="Menu utama">
       <a href="#/" data-nav="dash"><span data-ic="dash"></span><span class="gk-nav-t">Dashboard</span></a>
       <a href="#/routers" data-nav="routers"><span data-ic="router"></span><span class="gk-nav-t">Router</span></a>
@@ -452,7 +454,7 @@ table.readme td:first-child{min-width:128px;width:34%}
           <a href="#/settings/umum" data-nav="set-umum"><span data-ic="sliders"></span><span class="gk-nav-t">Umum</span></a>
           <a href="#/settings/domain" data-nav="set-domain"><span data-ic="globe"></span><span class="gk-nav-t">Domain &amp; HTTPS</span></a>
           <a href="#/settings/telegram" data-nav="set-telegram"><span data-ic="bell"></span><span class="gk-nav-t">Telegram</span></a>
-          <a href="#/security" data-nav="security"><span data-ic="shield"></span><span class="gk-nav-t">Keamanan VPS</span></a>
+          <a href="#/security" data-nav="security"><span data-ic="lock"></span><span class="gk-nav-t">Keamanan VPS</span></a>
         </div>
       </div>
       <a href="#/log" data-nav="log"><span data-ic="logs"></span><span class="gk-nav-t">Log aktivitas</span></a>
@@ -525,6 +527,7 @@ const ICONS = {
   book: "M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM4 17a3 3 0 0 1 3-3h11",
   save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
   shield: "M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6l-8-3zM9 12l2 2 4-4",
+  brand: "M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6l-8-3zM12 9a2 2 0 1 0 0 4 2 2 0 1 0 0-4zM12 13v3",
   ban: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8",
   unlock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2",
 };
