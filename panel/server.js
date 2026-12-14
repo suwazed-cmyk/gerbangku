@@ -52,9 +52,7 @@ const VPN_LAST = 250;
 
 const MT_IFACE = "gerbangku";          // nama interface l2tp-client di MikroTik
 const MT_TAG = "gerbangku";            // komentar semua aturan di MikroTik
-const CH_PRE = "GKL_PRE", CH_POST = "GKL_POST", CH_FWD = "GKL_FWD", CH_MSS = "GKL_MSS";
-// MTU tunnel L2TP 1400 (options.xl2tpd) -> MSS TCP maksimal 1400 - 40
-const TUNNEL_MSS = 1360;
+const CH_PRE = "GKL_PRE", CH_POST = "GKL_POST", CH_FWD = "GKL_FWD";
 const RESERVED_PORTS = new Set([22, 25, 53, 80, 443, 1701, 2019, PORT]);
 const AUTO_PORT_MIN = 20000, AUTO_PORT_MAX = 29999;
 const POLL_MS = 20000;
@@ -293,12 +291,6 @@ function applyFirewall() {
     await ensureChain("nat", CH_PRE, "PREROUTING", 1);
     await ensureChain("nat", CH_POST, "POSTROUTING", 1);
     await ensureChain("filter", CH_FWD, "FORWARD", 1);
-    // Sesuaikan ukuran paket TCP (MSS) yang lewat tunnel: paket 1500 byte dari internet tidak muat
-    // di L2TP (MTU 1400), gejalanya ping lancar tapi Winbox/WebFig lambat atau macet.
-    await ensureChain("mangle", CH_MSS, "FORWARD", 1);
-    for (const dir of ["-o", "-i"]) {
-      await ipt(["-t", "mangle", "-A", CH_MSS, dir, "ppp+", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-m", "tcpmss", "--mss", `${TUNNEL_MSS + 1}:65535`, "-j", "TCPMSS", "--set-mss", String(TUNNEL_MSS)]);
-    }
     await ipt(["-A", CH_FWD, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"]);
     let n = 0;
     for (const r of D.routers) {

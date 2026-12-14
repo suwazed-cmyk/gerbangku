@@ -18,8 +18,6 @@ iptables -t nat -D POSTROUTING -j GKL_POST 2>/dev/null
 iptables -D FORWARD -j GKL_FWD 2>/dev/null
 for c in GKL_PRE GKL_POST; do iptables -t nat -F "$c" 2>/dev/null; iptables -t nat -X "$c" 2>/dev/null; done
 iptables -F GKL_FWD 2>/dev/null; iptables -X GKL_FWD 2>/dev/null
-iptables -t mangle -D FORWARD -j GKL_MSS 2>/dev/null
-iptables -t mangle -F GKL_MSS 2>/dev/null; iptables -t mangle -X GKL_MSS 2>/dev/null
 iptables -t raw -D PREROUTING -j GKL_BLOCK 2>/dev/null
 iptables -t raw -F GKL_BLOCK 2>/dev/null; iptables -t raw -X GKL_BLOCK 2>/dev/null
 
