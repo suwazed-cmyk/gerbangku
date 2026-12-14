@@ -379,6 +379,38 @@ a.kpi:hover{border-color:var(--primary-line)}
 .diag small{color:var(--muted)}
 .minirow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--surface-2);font-size:13px}
 .minirow:last-child{border-bottom:0}
+
+/* ---- halaman (pager) untuk daftar panjang ---- */
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 2px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted)}
+.pg-info{font-variant-numeric:tabular-nums}
+.pg-btns{display:flex;align-items:center;gap:4px}
+.pg-b{min-width:30px;height:30px;padding:0 8px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-weight:600;cursor:pointer;font-variant-numeric:tabular-nums}
+.pg-b:hover:not(:disabled){background:var(--surface-2)}
+.pg-b.on,.pg-b.on:hover:not(:disabled){background:var(--primary);border-color:var(--primary);color:#fff;cursor:default}
+.pg-b:disabled{opacity:.4;cursor:default}
+.pg-gap{padding:0 4px;color:var(--faint)}
+.uplist+.pager{margin-top:0}
+/* log: waktu, kategori, pesan */
+#logBox li{align-items:center}
+#logBox .tag{flex:none;min-width:78px;text-align:center}
+/* ---- angka: lebar sama tanpa jarak monospace di koma/titik ---- */
+.tnum,.kpi .v,.upp,.sectri b,.uptrio b,td.pc{font-family:var(--font);font-variant-numeric:tabular-nums}
+.loglist time.tnum{font-family:var(--font);font-size:12.5px}
+/* ---- label & kepala tabel: tanpa huruf kapital semua, sedikit lebih besar ---- */
+.itable th,table.readme th,.kpi .l,.uptrio span,.rs-stats span,.sectrio span{text-transform:none!important;letter-spacing:.01em!important;font-size:12px!important}
+/* panduan: kolom "Bagian" cukup lebar */
+table.readme td:first-child{min-width:128px;width:34%}
+/* password VPN disamarkan */
+.addr.secret .sv{letter-spacing:.08em}
+.addr.secret .sv.mono{letter-spacing:0}
+/* grafik keamanan: sumbu nilai */
+.sbars-w{display:flex;gap:8px}
+.sbars-w .sbars{flex:1}
+.sbars-ax{display:flex;flex-direction:column;justify-content:space-between;height:110px;font-size:11px;color:var(--faint);text-align:right;min-width:24px;font-variant-numeric:tabular-nums;line-height:1;transform:translateY(-1px)}
+.sbars-leg{padding-left:32px}
+.fg>.hint{grid-column:1/-1;margin:-6px 0 0}
+.ff .hint{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:5px;line-height:1.45}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -504,6 +536,34 @@ paintIcons();
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// ---- halaman (pager) untuk daftar panjang; halaman aktif disimpan per daftar
+const PG = {
+  page: {}, fn: {},
+  reset(k) { this.page[k] = 1; },
+  info(k, total, per) {
+    const pages = Math.max(1, Math.ceil(total / per)), p = Math.min(Math.max(1, this.page[k] || 1), pages);
+    this.page[k] = p;
+    return { k, p, pages, total, per, from: total ? (p - 1) * per + 1 : 0, to: Math.min(total, p * per) };
+  },
+  slice(k, list, per) { const i = this.info(k, list.length, per); i.rows = list.slice(i.from ? i.from - 1 : 0, i.to); return i; },
+  html(i) {
+    if (!i || i.pages <= 1) return "";
+    const nums = [];
+    for (let n = 1; n <= i.pages; n++) {
+      if (n === 1 || n === i.pages || Math.abs(n - i.p) <= 1) nums.push(n);
+      else if (nums[nums.length - 1] !== "…") nums.push("…");
+    }
+    const b = (n, t, dis, aria) => `<button type="button" class="pg-b${n === i.p && !aria ? " on" : ""}" data-pgk="${i.k}" data-pg="${n}" ${dis ? "disabled" : ""} aria-label="${aria || "Halaman " + n}">${t}</button>`;
+    return `<div class="pager"><span class="pg-info">${i.from}–${i.to} dari ${i.total.toLocaleString("id-ID")}</span><div class="pg-btns">${b(i.p - 1, "‹", i.p <= 1, "Halaman sebelumnya")}${nums.map((n) => (n === "…" ? '<span class="pg-gap">…</span>' : b(n, n))).join("")}${b(i.p + 1, "›", i.p >= i.pages, "Halaman berikutnya")}</div></div>`;
+  },
+};
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pgk]");
+  if (!b || b.disabled) return;
+  e.preventDefault();
+  PG.page[b.dataset.pgk] = Number(b.dataset.pg);
+  (PG.fn[b.dataset.pgk] || render)();
+});
 let DATA = null, timer = null;
 
 async function call(method, url, body) {
@@ -541,6 +601,16 @@ const fmtTime = (t) => new Date(t).toLocaleString("id-ID", { day: "2-digit", mon
 const protoText = (p) => (p === "both" ? "TCP+UDP" : p.toUpperCase());
 const host = () => DATA.host || "IP_VPS";
 const allForwards = () => DATA.routers.flatMap((r) => r.forwards.map((f) => ({ r, f })));
+// rahasia (password VPN): tampil ●●●●, tombol mata untuk melihat, tombol salin tetap bisa
+const secretAddr = (txt) => `<span class="addr secret"><span class="sv" data-v="${esc(txt)}">${"•".repeat(10)}</span><button type="button" data-reveal title="Tampilkan password" aria-label="Tampilkan password">${ic("eye")}</button><button type="button" data-copy="${esc(txt)}" title="Salin" aria-label="Salin">${ic("copy")}</button></span>`;
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-reveal]");
+  if (!b) return;
+  const sv = b.parentElement.querySelector(".sv"), show = sv.dataset.shown !== "1";
+  sv.textContent = show ? sv.dataset.v : "•".repeat(10); sv.dataset.shown = show ? "1" : "";
+  sv.classList.toggle("mono", show);
+  b.title = show ? "Sembunyikan password" : "Tampilkan password"; b.setAttribute("aria-label", b.title);
+});
 const addr = (txt) => `<span class="addr">${esc(txt)}<button type="button" data-copy="${esc(txt)}" title="Salin">${ic("copy")}</button></span>`;
 const stTag = (r) => r.online ? `<span class="st"><i class="pulse ok"></i>Tersambung</span>` : r.firstUp ? `<span class="st"><i class="pulse bad"></i><span class="muted">Terputus</span></span>` : `<span class="st"><i class="pulse"></i><span class="muted">Menunggu</span></span>`;
 const SVC = { 8291: "Winbox", 80: "WebFig", 443: "WebFig HTTPS", 22: "SSH", 23: "Telnet", 8728: "API", 8729: "API SSL", 21: "FTP" };
@@ -756,7 +826,8 @@ function render() {
 // ---- Dasbor
 function uptimeTable(rs) {
   const order = (x) => (!x.online && x.firstUp ? 0 : x.firstUp ? 1 : 2);
-  const rows = [...rs].sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name, "id"));
+  const all = [...rs].sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name, "id"));
+  const pg = PG.slice("dashUp", all, 10), rows = pg.rows;
   return `<div class="uplist">${rows.map((x) => {
     const U = upStats(x), sub = routerSub(x, U);
     return `<a class="uprow" href="#/router/${x.id}/${x.firstUp ? "uptime" : "script"}">
@@ -764,7 +835,7 @@ function uptimeTable(rs) {
       ${miniBars(U)}
       <span class="upp ${U ? pctCls(U.d30) : "none"}">${U ? pct(U.d30) : "—"}</span>
     </a>`;
-  }).join("")}</div>`;
+  }).join("")}</div>${PG.html(pg)}`;
 }
 function pageDash() {
   const rs = DATA.routers, on = rs.filter((x) => x.online).length;
@@ -818,13 +889,13 @@ function pageDash() {
           <div class="attlist">${attHtml}</div>
         </div>
         <a class="panel seccard" href="#/security">
-          <div class="panel-head"><div><h2>${ic("shield")}Keamanan VPS</h2><p>Hari ini</p></div>${ic("chevr")}</div>
+          <div class="panel-head"><div><h2>${ic("shield")}Keamanan VPS</h2><p>Login gagal hari ini · IP yang sedang diblokir</p></div>${ic("chevr")}</div>
           <div>
             ${fails.some(Boolean) ? `<div class="sparkfail" title="Login gagal per hari, 30 hari">${fails.map((v) => `<i style="height:${v ? Math.max(6, Math.round(100 * v / mx)) : 0}%"></i>`).join("")}</div>` : ""}
             <div class="sectri">
               <div><b>${n(ST.today.sshFail)}</b><span>SSH gagal</span></div>
               <div><b>${n(ST.today.panelFail)}</b><span>Panel gagal</span></div>
-              <div><b>${nBan}</b><span>IP diblokir</span></div>
+              <div><b>${nBan}</b><span>Sedang diblokir</span></div>
             </div>
           </div>
         </a>
@@ -845,7 +916,8 @@ function pageRouters() {
     .filter((x) => rlFilter.st === "all" || rState(x) === rlFilter.st)
     .filter((x) => !q || [x.name, x.ip, x.remoteIp].some((v) => String(v || "").toLowerCase().includes(q)))
     .sort((a, b) => ({ off: 0, on: 1, wait: 2 })[rState(a)] - ({ off: 0, on: 1, wait: 2 })[rState(b)] || a.name.localeCompare(b.name, "id"));
-  const rows = list.map((x) => {
+  const pg = PG.slice("routers", list, 20);
+  const rows = pg.rows.map((x) => {
     const U = upStats(x), sub = routerSub(x, U), st = rState(x);
     return `<tr class="go" data-go="${x.id}">
       <td><div class="srv"><i class="pulse still ${st === "on" ? "ok" : st === "off" ? "bad" : ""}"></i><span><b>${esc(x.name)}</b><small${st === "off" ? ' style="color:var(--warn)"' : ""}>${esc(sub.t)}</small></span></div></td>
@@ -871,13 +943,14 @@ function pageRouters() {
       </div>
       <div class="itable-wrap"><table class="itable rlist"><thead><tr><th>Router</th><th>IP VPN</th><th>IP asal</th><th class="r">Uptime 7 hari</th><th class="r">Pemakaian bulan ini</th><th class="r">Port</th><th></th></tr></thead>
       <tbody>${rows || `<tr><td colspan="7" class="empty">${all.length ? "Tidak ada router yang cocok." : "Belum ada router. Klik <b>Tambah router</b> untuk mulai."}</td></tr>`}</tbody></table></div>
+      ${PG.html(pg)}
     </div>`,
     bind() {
       $("#addRouter").onclick = addRouterDlg;
       bindGo();
-      $$("[data-st]").forEach((b) => b.onclick = () => { rlFilter.st = b.dataset.st; render(); });
+      $$("[data-st]").forEach((b) => b.onclick = () => { rlFilter.st = b.dataset.st; PG.reset("routers"); render(); });
       const qi = $("#rlQ");
-      qi.oninput = () => { rlFilter.q = qi.value; const pos = qi.selectionStart; render(); const n = $("#rlQ"); n.focus(); n.setSelectionRange(pos, pos); };
+      qi.oninput = () => { rlFilter.q = qi.value; PG.reset("routers"); const pos = qi.selectionStart; render(); const n = $("#rlQ"); n.focus(); n.setSelectionRange(pos, pos); };
     },
   };
 }
@@ -892,7 +965,7 @@ function fwdRows(list, withRouter) {
       <td>${pubLink(f)}</td>
       <td>${targetText(f, r)}</td>
       <td><div class="act">
-        ${f.proto !== "udp" ? `<button class="btn sm" data-test="${r.id}/${f.id}">${ic("pulse")} Tes</button>` : ""}
+        ${f.proto !== "udp" ? `<button class="btn sm" data-test="${r.id}/${f.id}">${ic("pulse")} Tes</button>` : `<button class="btn sm" disabled title="UDP tidak bisa dites dari VPS">${ic("pulse")} Tes</button>`}
         <button class="icbtn" data-edit="${r.id}/${f.id}" title="Ubah">${ic("edit")}</button>
         <button class="icbtn red" data-del="${r.id}/${f.id}" title="Hapus">${ic("trash")}</button>
       </div></td>
@@ -948,7 +1021,7 @@ function pageRouter(id, tab) {
       <pre class="script" id="scrDel">Memuat…</pre>
       <div class="row" style="margin-top:10px"><button class="btn sm" id="cpDel" disabled>${ic("copy")} Salin script hapus</button><span class="sm muted">Menghapus interface L2TP gerbangku dari MikroTik</span></div>`;
   if (tab === "uptime") {
-    const outs = [...x.outages].reverse();
+    const outs = [...x.outages].reverse(), opg = PG.slice("out-" + x.id, outs, 8);
     pane = U ? `${miniBars(U, true)}
       <div class="uplegend"><span>30 hari lalu</span><span>Hari ini</span></div>
       <div class="uptrio">
@@ -957,8 +1030,8 @@ function pageRouter(id, tab) {
         <div><span>30 hari</span><b class="${pctCls(U.d30)}">${pct(U.d30)}</b></div>
       </div>
       <div class="itable-wrap" style="margin-top:14px"><table class="itable"><thead><tr><th>Putus mulai</th><th>Selesai</th><th class="r">Lama</th></tr></thead><tbody>
-      ${outs.slice(0, 8).map(([a, e]) => `<tr><td class="mono">${fmtTime(a)}</td><td>${e ? `<span class="mono">${fmtTime(e)}</span>` : `<span class="tag bad">Masih putus</span>`}</td><td class="r mono">${fmtDur((e || Date.now()) - a)}</td></tr>`).join("") || `<tr><td colspan="3" class="empty">Tidak ada putus dalam 30 hari.</td></tr>`}
-      </tbody></table></div>` : `<div class="empty">Uptime tampil setelah router tersambung pertama kali.</div>`;
+      ${opg.rows.map(([a, e]) => `<tr><td class="tnum">${fmtTime(a)}</td><td>${e ? `<span class="tnum">${fmtTime(e)}</span>` : `<span class="tag bad">Masih putus</span>`}</td><td class="r tnum">${fmtDur((e || Date.now()) - a)}</td></tr>`).join("") || `<tr><td colspan="3" class="empty">Tidak ada putus dalam 30 hari.</td></tr>`}
+      </tbody></table></div>${PG.html(opg)}` : `<div class="empty">Uptime tampil setelah router tersambung pertama kali.</div>`;
   }
 
   if (tab === "pakai") {
@@ -977,14 +1050,15 @@ function pageRouter(id, tab) {
       <p class="sm muted" style="margin:12px 0 0">Hanya lalu lintas yang lewat VPN ke VPS (Winbox, WebFig, SSH, API lewat port forward). Pemakaian internet LAN MikroTik tidak termasuk.</p>`;
   }
 
-  const pfRows = x.forwards.map((f) => `
+  const pfPg = PG.slice("pf-" + x.id, x.forwards, 10);
+  const pfRows = pfPg.rows.map((f) => `
     <tr>
       <td>${pubLink(f)}</td>
       <td class="mono">${esc(x.ip)}:${f.targetPort}</td>
       <td><b>${esc(f.name)}</b></td>
       <td><span class="tag">${protoText(f.proto)}</span></td>
       <td><div class="act">
-        ${f.proto !== "udp" ? `<button class="btn sm" data-test="${x.id}/${f.id}">${ic("pulse")} Tes</button>` : ""}
+        ${f.proto !== "udp" ? `<button class="btn sm" data-test="${x.id}/${f.id}">${ic("pulse")} Tes</button>` : `<button class="btn sm" disabled title="UDP tidak bisa dites dari VPS">${ic("pulse")} Tes</button>`}
         <button class="icbtn" data-edit="${x.id}/${f.id}" title="Ubah">${ic("edit")}</button>
         <button class="icbtn red" data-del="${x.id}/${f.id}" title="Hapus">${ic("trash")}</button>
       </div></td>
@@ -1005,7 +1079,6 @@ function pageRouter(id, tab) {
       <div class="rs-act">
         <button class="btn sm" id="fRestart" ${x.online ? "" : "disabled"}>${ic("power")} Restart VPN</button>
         <button class="btn sm" id="fDiag">${ic("stetho")} Diagnosa</button>
-        <button class="btn sm" id="fScript">${ic("code")} Script L2TP</button>
         <div class="more-menu"><button class="icbtn" id="moreBtn" title="Aksi lainnya"><svg viewBox="0 0 24 24" aria-hidden="true" style="fill:currentColor;width:16px;height:16px"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
           <div class="gk-menu" id="moreMenu" hidden>
             <button id="fPw">${ic("key")} Ubah username & password</button>
@@ -1017,9 +1090,9 @@ function pageRouter(id, tab) {
       <div class="rs-stats">
         <div><span>IP VPN</span><b class="mono">${esc(x.ip)}</b></div>
         <div><span>IP asal</span><b class="mono">${esc(x.remoteIp || "—")}</b></div>
-        <div><span>Uptime 7 hari</span><b class="mono ${pctCls(U && U.d7)}">${U ? pct(U.d7) : "—"}</b></div>
-        <div><span title="Pemakaian data VPN bulan ini">Data bulan ini</span><b class="mono">${x.firstUp ? fmtBytes(useTot(x.usage && x.usage.month)) : "—"}</b></div>
-        <div><span>Port</span><b class="mono">${x.forwards.length}</b></div>
+        <div><span>Uptime 7 hari</span><b class="tnum ${pctCls(U && U.d7)}">${U ? pct(U.d7) : "—"}</b></div>
+        <div><span title="Pemakaian data VPN bulan ini">Data bulan ini</span><b class="tnum">${x.firstUp ? fmtBytes(useTot(x.usage && x.usage.month)) : "—"}</b></div>
+        <div><span>Port</span><b class="tnum">${x.forwards.length}</b></div>
       </div>
     </div>
     <div class="panel rcd">${inner}<div class="rpane">${pane}</div></div>
@@ -1027,13 +1100,14 @@ function pageRouter(id, tab) {
     <div class="panel" id="pf">
       <div class="panel-head"><div><h2>${ic("fwd")}Port Forwarding</h2><p>Buka dari mana saja lewat <span class="mono">${esc(host())}:public port</span>, diteruskan VPS ke MikroTik</p></div>
         <button class="btn primary sm" id="addFwd">${ic("plus")} Tambah port</button></div>
-      <div class="itable-wrap"><table class="itable"><thead><tr><th>Public port</th><th>Local port</th><th>Keterangan</th><th>Protokol</th><th></th></tr></thead>
+      <div class="itable-wrap"><table class="itable"><thead><tr><th>Public port</th><th>Local port</th><th>Keterangan</th><th>Protokol</th><th class="r">Aksi</th></tr></thead>
       <tbody>${pfRows || `<tr><td colspan="5" class="empty">Belum ada port forwarding. Klik <b>Tambah port</b>, misalnya Winbox (8291).</td></tr>`}</tbody></table></div>
+      ${PG.html(pfPg)}
     </div>
 
 `,
     bind() {
-      if (tab === "detail") loadScript(x.id).then((s2) => { const c = $("#pwCell"); if (c) { c.className = ""; c.innerHTML = addr(s2.password); } }).catch(() => {});
+      if (tab === "detail") loadScript(x.id).then((s2) => { const c = $("#pwCell"); if (c) { c.className = ""; c.innerHTML = secretAddr(s2.password); } }).catch(() => {});
       if (tab === "script") loadScript(x.id, true).then((s2) => {
         if (!$("#scr")) return;
         $("#scr").textContent = s2.script; $("#scrDel").textContent = s2.removeScript;
@@ -1043,7 +1117,6 @@ function pageRouter(id, tab) {
       if (scrollPort) setTimeout(() => $("#pf").scrollIntoView({ behavior: "smooth", block: "start" }), 60);
       $("#addFwd").onclick = () => fwdDlg(x.id);
       $("#moreBtn").onclick = (e) => { e.stopPropagation(); $("#moreMenu").hidden = !$("#moreMenu").hidden; };
-      $("#fScript").onclick = () => { location.hash = `${base}/script`; };
       $("#fDiag").onclick = () => diagDlg(x);
       if ($("#diagLink")) $("#diagLink").onclick = (e) => { e.preventDefault(); diagDlg(x); };
       $("#fRestart").onclick = () => confirmDlg("Restart VPN?", `Sesi L2TP <b>${esc(x.name)}</b> diputus sebentar. MikroTik akan menyambung ulang sendiri dalam beberapa detik.`, "Restart",
@@ -1078,15 +1151,20 @@ async function loadScript(id, fresh) {
 // ---- Keamanan VPS
 const BANTIMES = [[10, "10 menit"], [30, "30 menit"], [60, "1 jam"], [360, "6 jam"], [1440, "1 hari"], [10080, "1 minggu"], [-1, "Permanen"]];
 const SRC = { f2b: ["warn", "Fail2ban SSH"], manual: ["bad", "Manual"], panel: ["info", "Login panel"] };
+let secQ = "";
 function pageSecurity() {
   const f = SEC.f2b, sh = SEC.ssh, bans = SEC.bans;
   const f2bTxt = !f.enabled ? "Nonaktif" : f.running || DATA.demo ? "Aktif" : DATA.dry ? "Mode uji" : "Tidak jalan";
   const bt = BANTIMES.some(([v]) => v === f.bantime) ? BANTIMES : BANTIMES.concat([[f.bantime, f.bantime + " menit"]]);
-  const rows = bans.map((b) => `<tr>
+  const bq = secQ.trim().toLowerCase();
+  const banList = bans.filter((b) => !bq || [b.ip, b.note, SRC[b.source][1]].some((v) => String(v || "").toLowerCase().includes(bq)));
+  const bpg = PG.slice("bans", banList, 10);
+  const nF2b = bans.filter((b) => b.source === "f2b").length;
+  const rows = bpg.rows.map((b) => `<tr>
       <td class="mono">${esc(b.ip)}</td>
       <td><span class="tag ${SRC[b.source][0]}">${SRC[b.source][1]}</span></td>
-      <td class="mono">${b.at ? fmtTime(b.at) : "—"}</td>
-      <td>${b.until ? `<span class="mono">${fmtTime(b.until)}</span>` : `<span class="muted">Permanen</span>`}</td>
+      <td class="tnum">${b.at ? fmtTime(b.at) : "—"}</td>
+      <td>${b.until ? `<span class="tnum">${fmtTime(b.until)}</span>` : `<span class="muted">Permanen</span>`}</td>
       <td class="muted">${esc(b.note || "")}</td>
       <td><div class="act"><button class="btn sm" data-unban="${esc(b.ip)}" data-src="${b.source}">${ic("unlock")} Buka blokir</button></div></td>
     </tr>`).join("");
@@ -1097,8 +1175,9 @@ function pageSecurity() {
   const smax = Math.max(1, ...ST.days.map(fail));
   const dl = (k) => { const [, m, d] = k.split("-"); return `${+d} ${BULAN[+m - 1].slice(0, 3)}`; };
   const sbox = (label, today, d30) => `<div><span>${label}</span><b>${n(today)}</b><small>hari ini · ${n(d30)} dalam 30 hari</small></div>`;
-  const recent = ST.recent.map((e) => `<tr>
-      <td class="mono">${fmtTime(e.t)}</td>
+  const rpg = PG.slice("recent", ST.recent, 10);
+  const recent = rpg.rows.map((e) => `<tr>
+      <td class="tnum">${fmtTime(e.t)}</td>
       <td><span class="tag ${e.kind === "ssh" ? "info" : ""}">${e.kind === "ssh" ? "SSH" : "Panel"}</span></td>
       <td>${e.ok ? `<span class="st"><i class="pulse still ok"></i>Berhasil</span>` : `<span class="st"><i class="pulse still bad"></i>Gagal</span>`}</td>
       <td class="mono">${esc(e.ip)}</td>
@@ -1109,11 +1188,12 @@ function pageSecurity() {
         <div class="panel-head"><div><h2>${ic("data")}Percobaan login</h2><p>SSH ke VPS dan login panel, 30 hari terakhir</p></div>
           <div class="uplegend keys" style="margin:0"><span><i style="background:var(--bad-dot)"></i>SSH gagal</span><span><i style="background:var(--warn-dot)"></i>Panel gagal</span></div></div>
         <div>
-          <div class="sbars">${ST.days.map((d) => `<i title="${dl(d.k)}: ${n(d.sshFail)} SSH gagal · ${n(d.panelFail)} panel gagal · ${n(d.sshBan)} IP diblokir"><em class="p" style="height:${d.panelFail ? Math.max(2, 100 * d.panelFail / smax) : 0}%"></em><em class="s" style="height:${d.sshFail ? Math.max(2, 100 * d.sshFail / smax) : 0}%"></em></i>`).join("")}</div>
-          <div class="uplegend"><span>30 hari lalu</span><span>Hari ini</span></div>
+          <div class="sbars-w"><div class="sbars-ax"><span>${n(smax)}</span><span>${n(Math.round(smax / 2))}</span><span>0</span></div>
+          <div class="sbars">${ST.days.map((d) => `<i title="${dl(d.k)}: ${n(d.sshFail)} SSH gagal · ${n(d.panelFail)} panel gagal · ${n(d.sshBan)} IP diblokir"><em class="p" style="height:${d.panelFail ? Math.max(2, 100 * d.panelFail / smax) : 0}%"></em><em class="s" style="height:${d.sshFail ? Math.max(2, 100 * d.sshFail / smax) : 0}%"></em></i>`).join("")}</div></div>
+          <div class="uplegend sbars-leg"><span>30 hari lalu</span><span>Hari ini</span></div>
           <div class="uptrio sectrio">
             ${sbox("SSH gagal", ST.today.sshFail, ST.d30.sshFail)}
-            ${sbox("Diblokir fail2ban", ST.today.sshBan, ST.d30.sshBan)}
+            ${sbox("Pemblokiran fail2ban", ST.today.sshBan, ST.d30.sshBan)}
             ${sbox("Panel gagal", ST.today.panelFail, ST.d30.panelFail)}
             ${sbox("Login berhasil", (ST.today.sshOk || 0) + (ST.today.panelOk || 0), (ST.d30.sshOk || 0) + (ST.d30.panelOk || 0))}
           </div>
@@ -1121,9 +1201,10 @@ function pageSecurity() {
       </div>`;
   const recentHtml = `
       <div class="panel">
-        <div class="panel-head"><div><h2>${ic("user")}Login terakhir</h2><p>SSH yang berhasil masuk dan semua percobaan login panel</p></div></div>
+        <div class="panel-head"><div><h2>${ic("user")}Login terakhir</h2><p>SSH yang berhasil masuk dan semua percobaan login panel · ${ST.recent.length} terakhir disimpan</p></div></div>
         <div class="itable-wrap"><table class="itable recent"><thead><tr><th>Waktu</th><th>Jenis</th><th>Hasil</th><th>IP</th><th>Keterangan</th></tr></thead>
         <tbody>${recent || `<tr><td colspan="5" class="empty">Belum ada login tercatat.</td></tr>`}</tbody></table></div>
+        ${PG.html(rpg)}
       </div>`;
   return {
     crumb: [{ t: "Pengaturan", href: "#/settings/umum" }, { t: "Keamanan VPS" }],
@@ -1131,13 +1212,14 @@ function pageSecurity() {
     <div class="split">
       <div>
         <form class="panel" id="fF2b">
-          <div class="panel-head"><div><h2>${ic("shield")}Fail2ban SSH</h2><p>${f2bTxt} · ${f.failedTotal} gagal login · ${f.bannedTotal} total diblokir</p></div>
+          <div class="panel-head"><div><h2>${ic("shield")}Fail2ban SSH</h2><p>${f2bTxt} · ${nF2b} IP sedang diblokir</p></div>
             <button type="button" class="gk-switch" id="f2bOn" role="switch" aria-checked="${f.enabled}"><span class="gk-sw"></span><span>${f.enabled ? "Aktif" : "Nonaktif"}</span></button></div>
           <div>
             <div class="fg c3">
               <label class="ff"><span>Salah password <small>(kali)</small></span><input type="number" name="maxretry" value="${f.maxretry}" min="1" max="50" required></label>
               <label class="ff"><span>Dalam waktu <small>(menit)</small></span><input type="number" name="findtime" value="${f.findtime}" min="1" max="1440" required></label>
               <label class="ff"><span>Lama blokir</span><select name="bantime">${bt.map(([v, t]) => `<option value="${v}" ${v === f.bantime ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+              <small class="hint full">Lama blokir berlaku untuk blokir baru. IP yang sudah diblokir tetap sampai waktu di kolom <b>Sampai</b>.</small>
               <label class="ff full"><span>IP yang tidak pernah diblokir</span><input type="text" name="ignoreip" value="${esc(f.ignoreip)}" placeholder="mis. 36.85.0.0/16 203.0.113.7"></label>
             </div>
             <div class="cardfoot"><button class="btn primary" id="saveF2b">${ic("save")} Simpan</button></div>
@@ -1162,10 +1244,11 @@ function pageSecurity() {
       ])}
     </div>
     <div class="panel">
-      <div class="panel-head"><div><h2>${ic("ban")}IP diblokir</h2><p>${bans.length ? bans.length + " IP · dari fail2ban, blokir manual, dan salah login panel" : "Dari fail2ban, blokir manual, dan salah login panel"}</p></div>
-        <button type="button" class="btn danger" id="blkBtn">${ic("ban")} Blokir IP</button></div>
-      <div class="itable-wrap"><table class="itable"><thead><tr><th>IP</th><th>Sumber</th><th>Diblokir</th><th>Sampai</th><th>Keterangan</th><th></th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="6" class="empty">Tidak ada IP yang diblokir.</td></tr>`}</tbody></table></div>
+      <div class="panel-head"><div><h2>${ic("ban")}IP diblokir</h2><p>${bans.length ? bans.length + " IP sedang diblokir · dari fail2ban, blokir manual, dan salah login panel" : "Dari fail2ban, blokir manual, dan salah login panel"}</p></div>
+        <div class="row">${bans.length > 10 || bq ? `<input type="text" id="banQ" class="rl-q" placeholder="Cari IP…" value="${esc(secQ)}">` : ""}<button type="button" class="btn danger" id="blkBtn">${ic("ban")} Blokir IP</button></div></div>
+      <div class="itable-wrap"><table class="itable"><thead><tr><th>IP</th><th>Sumber</th><th>Diblokir</th><th>Sampai</th><th>Keterangan</th><th class="r">Aksi</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="6" class="empty">${bq ? "Tidak ada IP yang cocok." : "Tidak ada IP yang diblokir."}</td></tr>`}</tbody></table></div>
+      ${PG.html(bpg)}
     </div>${recentHtml}`,
     bind() {
       const ff = $("#fF2b"), fe = ff.elements, sw = $("#f2bOn");
@@ -1191,6 +1274,8 @@ function pageSecurity() {
         }
       };
       $("#blkBtn").onclick = () => blockDlg();
+      const bqi = $("#banQ");
+      if (bqi) bqi.oninput = () => { secQ = bqi.value; PG.reset("bans"); const pos = bqi.selectionStart; render(); const n2 = $("#banQ"); if (n2) { n2.focus(); n2.setSelectionRange(pos, pos); } };
       $$("[data-unban]").forEach((b) => b.onclick = () => confirmDlg("Buka blokir?", `<span class="mono">${esc(b.dataset.unban)}</span> (${SRC[b.dataset.src][1]}) bisa mengakses VPS lagi.`, "Buka blokir",
         () => call("POST", "/api/security/unblock", { ip: b.dataset.unban, source: b.dataset.src }).then(() => toast("Blokir dibuka"))));
     },
@@ -1198,11 +1283,45 @@ function pageSecurity() {
 }
 
 // ---- Log
+const LOGQ = { cat: "", q: "" };
+const LOG_CATS = [["", "Semua"], ["router", "Router"], ["keamanan", "Keamanan"], ["perubahan", "Perubahan"]];
+async function loadLog() {
+  const box = $("#logBox");
+  if (!box) return;
+  try {
+    const r = await call("GET", `/api/log?page=${PG.page.log || 1}&per=25&cat=${encodeURIComponent(LOGQ.cat)}&q=${encodeURIComponent(LOGQ.q)}`);
+    if (!$("#logBox")) return;
+    PG.page.log = r.page;
+    const i = PG.info("log", r.total, r.per);
+    $$("#logCats [data-cat]").forEach((b) => { const c = b.dataset.cat || "all"; b.lastElementChild.textContent = (r.counts[c] || 0).toLocaleString("id-ID"); });
+    $("#logSub").textContent = `${r.counts.all.toLocaleString("id-ID")} kejadian · disimpan ${r.keepDays} hari terakhir (maks. ${r.max.toLocaleString("id-ID")})`;
+    const tag = { router: "info", keamanan: "warn", perubahan: "" };
+    const name = Object.fromEntries(LOG_CATS);
+    box.innerHTML = r.rows.map((l) => `<li><time class="tnum">${fmtTime(l.t)}</time><span class="tag ${tag[l.c] || ""}">${name[l.c] || l.c}</span><span>${esc(l.msg)}</span></li>`).join("")
+      || `<li class="empty">${LOGQ.q || LOGQ.cat ? "Tidak ada kejadian yang cocok." : "Belum ada aktivitas."}</li>`;
+    $("#logPg").innerHTML = PG.html(i);
+  } catch (e) { box.innerHTML = `<li class="empty">${esc(e.message)}</li>`; }
+}
+PG.fn.log = loadLog;
 function pageLog() {
   return {
     crumb: [{ t: "Log aktivitas" }],
-    html: `<div class="panel"><div class="panel-head"><div><h2>${ic("logs")}Log aktivitas</h2><p>100 kejadian terakhir: router tersambung/terputus, perubahan, login.</p></div></div>
-    <ul class="loglist">${DATA.log.map((l) => `<li><time>${fmtTime(l.t)}</time><span>${esc(l.msg)}</span></li>`).join("") || `<li class="empty">Belum ada aktivitas.</li>`}</ul></div>`,
+    html: `<div class="panel"><div class="panel-head"><div><h2>${ic("logs")}Log aktivitas</h2><p id="logSub">Router tersambung/terputus, keamanan, dan perubahan</p></div>
+      <div class="row">
+        <input type="text" id="logQ" class="rl-q" placeholder="Cari di log…" value="${esc(LOGQ.q)}">
+        <div class="seg" id="logCats">${LOG_CATS.map(([k, t]) => `<button type="button" data-cat="${k}" class="${LOGQ.cat === k ? "on" : ""}">${t}<span>–</span></button>`).join("")}</div>
+      </div></div>
+    <ul class="loglist" id="logBox"><li class="empty">Memuat…</li></ul><div id="logPg"></div></div>`,
+    bind() {
+      loadLog();
+      $$("#logCats [data-cat]").forEach((b) => b.onclick = () => {
+        LOGQ.cat = b.dataset.cat; PG.reset("log");
+        $$("#logCats [data-cat]").forEach((x) => x.classList.toggle("on", x === b));
+        loadLog();
+      });
+      let tm = null;
+      $("#logQ").oninput = (e) => { LOGQ.q = e.target.value; PG.reset("log"); clearTimeout(tm); tm = setTimeout(loadLog, 250); };
+    },
   };
 }
 
@@ -1228,7 +1347,7 @@ async function saveSettings(part, btn) {
   if (r.warning) setTimeout(() => toast(r.warning, "warn"), 300);
 }
 const readme = (rows) => `<div class="panel">
-  <div class="panel-head"><div><h2>${ic("info")}Baca saya</h2></div></div>
+  <div class="panel-head"><div><h2>${ic("info")}Panduan</h2></div></div>
   <table class="readme"><thead><tr><th>Bagian</th><th>Penjelasan</th></tr></thead><tbody>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</tbody></table>
 </div>`;
 

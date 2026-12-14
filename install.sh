@@ -124,6 +124,12 @@ if ! grep -qsxF "$CADDY_IMPORT" /etc/caddy/Caddyfile; then
     printf '\n%s\n' "$CADDY_IMPORT" >>/etc/caddy/Caddyfile
   fi
 fi
+# Situs lama tanpa kompresi: tambahkan "encode zstd gzip" (halaman jauh lebih ringan)
+for f in /etc/caddy/sites/gerbangku-lite.caddy /etc/caddy/sites/noc-monitoring.caddy; do
+  if [ -f "$f" ] && ! grep -q 'encode ' "$f"; then
+    sed -i 's|^\([[:space:]]*\)reverse_proxy |\1encode zstd gzip\n\1reverse_proxy |' "$f"
+  fi
+done
 # Caddy baru dinyalakan saat ada domain. Tanpa situs sama sekali, matikan agar port 80 tidak terbuka.
 if ls /etc/caddy/sites/*.caddy >/dev/null 2>&1; then
   systemctl reload-or-restart caddy >>"$LOG" 2>&1 || true

@@ -95,10 +95,24 @@ function saveData() {
   fs.renameSync(tmp, DATA_FILE);
 }
 
-function addLog(msg) {
-  D.log.unshift({ t: Date.now(), msg });
-  if (D.log.length > 300) D.log.length = 300;
+// Log aktivitas: disimpan 90 hari terakhir, paling banyak 2000 kejadian.
+// c = kategori: "router" (tersambung/terputus), "keamanan" (login, blokir, password), "perubahan".
+const LOG_KEEP_DAYS = 90, LOG_MAX = 2000;
+function addLog(msg, c = "perubahan") {
+  D.log.unshift({ t: Date.now(), msg, c });
+  pruneLog();
   console.log(new Date().toISOString(), msg);
+}
+function pruneLog() {
+  const min = Date.now() - LOG_KEEP_DAYS * DAY_MS;
+  while (D.log.length && (D.log.length > LOG_MAX || D.log[D.log.length - 1].t < min)) D.log.pop();
+}
+// kategori untuk catatan lama yang belum punya kategori
+function logCat(l) {
+  if (l.c) return l.c;
+  if (/ (terputus|tersambung)( |$)/.test(l.msg)) return "router";
+  if (/login|blokir|diblokir|password|fail2ban|ssh/i.test(l.msg)) return "keamanan";
+  return "perubahan";
 }
 
 const newId = () => crypto.randomBytes(6).toString("hex");
@@ -329,7 +343,7 @@ function otherCaddySites() {
 async function applyDomain(domain) {
   ensureCaddyMain();
   if (domain) {
-    fs.writeFileSync(CADDY_SITE, `# Ditulis Gerbangku Lite\n${domain} {\n\treverse_proxy 127.0.0.1:${PORT}\n}\n`);
+    fs.writeFileSync(CADDY_SITE, `# Ditulis Gerbangku Lite\n${domain} {\n\tencode zstd gzip\n\treverse_proxy 127.0.0.1:${PORT}\n}\n`);
     await run("systemctl", ["enable", "caddy"]);
     // reload agar situs aplikasi lain di Caddy yang sama tidak ikut terputus
     const r = await run("systemctl", ["reload-or-restart", "caddy"], { timeout: 30000 });
@@ -410,7 +424,7 @@ function notify(text, kind) {
   telegramSend(`Gerbangku${where}\n${text}`).then((r) => { if (!r.ok) console.error("Telegram:", r.error); });
 }
 // Catat di log dan kirim sebagai notifikasi "Perubahan"
-function change(msg) { addLog(msg); notify(`✏️ ${msg}`, "changes"); }
+function change(msg, c) { addLog(msg, c); notify(`✏️ ${msg}`, "changes"); }
 
 // ---------------------------------------------------------------- status router
 
@@ -441,7 +455,7 @@ function markDown(r, start) {
   h.outages.push({ s: start, e: 0 });
   const cut = Date.now() - KEEP_MS;
   h.outages = h.outages.filter((o) => !o.e || o.e > cut);
-  addLog(`${r.name} terputus`);
+  addLog(`${r.name} terputus`, "router");
   notify(`⚠️ ${r.name} terputus`, "down");
 }
 
@@ -529,14 +543,14 @@ async function pollStatus() {
           // tersambung lagi (juga bila putusnya terjadi saat panel mati)
           open.e = now;
           s.since = now;
-          addLog(`${r.name} tersambung lagi setelah putus ${fmtDur(now - open.s)}`);
+          addLog(`${r.name} tersambung lagi setelah putus ${fmtDur(now - open.s)}`, "router");
           notify(`✅ ${r.name} tersambung lagi (putus ${fmtDur(now - open.s)})`, "up");
           changed = true;
         } else {
           const last = h.outages[h.outages.length - 1];
           // panel baru jalan: anggap tersambung sejak akhir putus terakhir
           s.since = s.known ? now : Math.max(h.firstUp, last ? last.e : 0);
-          if (s.known) { addLog(`${r.name} tersambung`); notify(`✅ ${r.name} tersambung`, "up"); changed = true; }
+          if (s.known) { addLog(`${r.name} tersambung`, "router"); notify(`✅ ${r.name} tersambung`, "up"); changed = true; }
         }
       }
       r.lastSeen = now;
@@ -786,7 +800,7 @@ async function watchF2b() {
   if (F2B_SEEN) {
     const fresh = [...now].filter((ip) => !F2B_SEEN.has(ip));
     if (fresh.length) {
-      addLog(`Fail2ban memblokir ${fresh.join(", ")} (salah password SSH)`);
+      addLog(`Fail2ban memblokir ${fresh.join(", ")} (salah password SSH)`, "keamanan");
       notify(`🚫 Fail2ban memblokir ${fresh.length > 1 ? fresh.length + " IP" : "IP"} karena salah password SSH: ${fresh.join(", ")}`, "f2b");
       saveData();
     }
@@ -1069,13 +1083,19 @@ function readBody(req, limit = 65536) {
   });
 }
 
-let indexCache = null;
-function serveIndex(res) {
+let indexCache = null, indexTag = "";
+function serveIndex(req, res) {
   try {
-    if (!indexCache || DEV) indexCache = fs.readFileSync(INDEX_FILE);
+    if (!indexCache || DEV) {
+      indexCache = fs.readFileSync(INDEX_FILE);
+      indexTag = '"' + crypto.createHash("sha1").update(indexCache).digest("hex").slice(0, 16) + '"';
+    }
+    // browser boleh menyimpan, tapi selalu menanyakan dulu apakah berubah (304 bila sama)
+    if (req.headers["if-none-match"] === indexTag) { res.writeHead(304, { etag: indexTag, "cache-control": "no-cache" }); return res.end(); }
     res.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
+      "cache-control": "no-cache",
+      etag: indexTag,
       "x-frame-options": "DENY",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
@@ -1141,7 +1161,7 @@ async function api(req, res, url) {
     const pw = String(b.password || "");
     if (pw.length < 8) return send(res, 400, { error: "Password minimal 8 karakter" });
     D.admin = hashPassword(pw);
-    addLog("Password admin dibuat");
+    addLog("Password admin dibuat", "keamanan");
     saveData();
     startSession(req, res);
     return send(res, 200, { ok: true });
@@ -1162,7 +1182,7 @@ async function api(req, res, url) {
       recentLogin({ t: Date.now(), kind: "panel", ok: false, ip });
       if (n >= 5) {
         bumpSec("panelBan");
-        addLog(`Login panel diblokir 10 menit untuk ${ip} (5x salah password)`);
+        addLog(`Login panel diblokir 10 menit untuk ${ip} (5x salah password)`, "keamanan");
         notify(`⛔ Login panel diblokir 10 menit untuk ${ip} (5x salah password)`, "panelBan");
         return locked(FAILS.get(ip));
       }
@@ -1172,7 +1192,7 @@ async function api(req, res, url) {
     startSession(req, res);
     bumpSec("panelOk");
     recentLogin({ t: Date.now(), kind: "panel", ok: true, ip });
-    addLog(`Login panel dari ${ip}`);
+    addLog(`Login panel dari ${ip}`, "keamanan");
     notify(`🔑 Login panel dari ${ip}`, "login");
     return send(res, 200, { ok: true });
   }
@@ -1196,9 +1216,26 @@ async function api(req, res, url) {
       routers: D.routers.map(routerView),
       services: await serviceStates(),
       health: vpsHealth(),
-      log: D.log.slice(0, 100),
+      logCount: D.log.length,
       reservedPorts: [...RESERVED_PORTS],
     });
+  }
+
+  // Log aktivitas berhalaman: ?page=1&per=25&cat=router|keamanan|perubahan&q=teks
+  if (p === "/api/log" && m === "GET") {
+    const q = String(url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 60);
+    const cat = String(url.searchParams.get("cat") || "");
+    const per = Math.min(100, Math.max(5, parseInt(url.searchParams.get("per"), 10) || 25));
+    const counts = { all: D.log.length, router: 0, keamanan: 0, perubahan: 0 };
+    const rows = [];
+    for (const l of D.log) {
+      const c = logCat(l);
+      counts[c] = (counts[c] || 0) + 1;
+      if ((!cat || cat === c) && (!q || l.msg.toLowerCase().includes(q))) rows.push({ t: l.t, msg: l.msg, c });
+    }
+    const pages = Math.max(1, Math.ceil(rows.length / per));
+    const page = Math.min(pages, Math.max(1, parseInt(url.searchParams.get("page"), 10) || 1));
+    return send(res, 200, { rows: rows.slice((page - 1) * per, page * per), total: rows.length, page, pages, per, counts, keepDays: LOG_KEEP_DAYS, max: LOG_MAX });
   }
 
   if (p === "/api/backup" && m === "GET") {
@@ -1460,7 +1497,7 @@ async function api(req, res, url) {
     Object.assign(f, { enabled: b.enabled !== false, maxretry, findtime, bantime, ignoreip });
     const r = await applyF2b();
     if (!r.ok) return send(res, 500, { error: r.error });
-    change(was !== f.enabled ? `Fail2ban SSH ${f.enabled ? "diaktifkan" : "dimatikan"}` : "Pengaturan fail2ban SSH diubah");
+    change(was !== f.enabled ? `Fail2ban SSH ${f.enabled ? "diaktifkan" : "dimatikan"}` : "Pengaturan fail2ban SSH diubah", "keamanan");
     saveData();
     return send(res, 200, { ok: true });
   }
@@ -1472,7 +1509,7 @@ async function api(req, res, url) {
     if (sec().blocks.some((x) => x.ip === v.ip)) return send(res, 400, { error: `${v.ip} sudah diblokir` });
     sec().blocks.push({ ip: v.ip, note: String(b.note || "").trim().slice(0, 60), at: Date.now() });
     await applyBlocks();
-    change(`IP ${v.ip} diblokir manual`);
+    change(`IP ${v.ip} diblokir manual`, "keamanan");
     saveData();
     return send(res, 200, { ok: true });
   }
@@ -1495,7 +1532,7 @@ async function api(req, res, url) {
         if (!r.ok) return send(res, 500, { error: "fail2ban gagal membuka blokir: " + (r.err.trim() || r.out.trim()) });
       }
     }
-    change(`Blokir IP ${ip} dibuka`);
+    change(`Blokir IP ${ip} dibuka`, "keamanan");
     saveData();
     return send(res, 200, { ok: true });
   }
@@ -1505,7 +1542,7 @@ async function api(req, res, url) {
     const allow = b.passwordAuth === true;
     const r = await setSshPassword(allow);
     if (!r.ok) return send(res, 400, { error: r.error });
-    change(allow ? "Login SSH pakai password diizinkan" : "Login SSH pakai password dimatikan (hanya SSH key)");
+    change(allow ? "Login SSH pakai password diizinkan" : "Login SSH pakai password dimatikan (hanya SSH key)", "keamanan");
     saveData();
     return send(res, 200, { ok: true });
   }
@@ -1523,7 +1560,7 @@ async function api(req, res, url) {
     D.admin = hashPassword(String(b.new));
     SESSIONS.clear();
     startSession(req, res);
-    change("Password admin diganti");
+    change("Password admin diganti", "keamanan");
     saveData();
     return send(res, 200, { ok: true });
   }
@@ -1553,7 +1590,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   try {
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
-    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return serveIndex(res);
+    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return serveIndex(req, res);
     if (req.method === "GET" && url.pathname.startsWith("/assets/")) return serveAsset(res, url.pathname.slice(8));
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     res.end("Tidak ditemukan");
