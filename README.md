@@ -1,131 +1,152 @@
-# Gerbangku
+# Gerbangku Lite
 
-**VPN hub untuk banyak MikroTik.** Semua router tersambung ke satu VPS lewat WireGuard atau L2TP/IPsec, sehingga router dan perangkat di belakangnya (ONT, OLT, AP, CCTV) bisa diremote dari mana saja, walaupun router berada di balik NAT, CGNAT, atau Starlink, dan walaupun subnet LAN semua lokasi sama.
+VPN hub sederhana untuk banyak MikroTik: **L2TP tanpa IPsec** + **port forward**, dengan panel web.
+Router di balik NAT, CGNAT, atau Starlink tetap bisa diremote (Winbox, WebFig, SSH, API) lewat IP publik VPS.
 
-Aplikasi tambahan (GenieACS/ACSPro, billing, ZeroTier, dan lainnya) dipasang terpisah dari menu **Aplikasi** dan memakai jaringan yang sama.
+## Fitur
 
-> Versi 0.x masih dalam pengembangan. Rencana lengkap ada di bagian [Rencana](#rencana).
+- L2TP (tanpa IPsec) untuk RouterOS v6 dan v7. Setiap router mendapat IP VPN tetap `10.11.255.10` sampai `.250`, sedangkan VPS memakai `10.11.255.1`. Jaringan VPN bisa diganti dari panel (Pengaturan → Umum); router tersambung lagi sendiri dengan IP baru.
+- Port forward `IP_VPS:port publik` ke layanan MikroTik (Winbox, WebFig, SSH, API) lewat VPN.
+- Script MikroTik singkat (hanya L2TP client), tinggal tempel, dan aman ditempel ulang. Ada juga script hapus.
+- Dashboard ringkasan: router, uptime, pemakaian VPN, keamanan, dan status layanan/pengaturan.
+- Uptime 24 jam / 7 hari / 30 hari dan riwayat putus per router.
+- **Pemakaian data VPN** per router: per hari (30 hari), hari ini, bulan ini, dan bulan lalu. Yang dihitung hanya lalu lintas lewat VPN ke VPS, bukan internet LAN MikroTik.
+- Status tersambung/terputus, IP asal koneksi router, dan log aktivitas.
+- Notifikasi Telegram yang bisa dipilih per jenis: router terputus, tersambung lagi, IP diblokir fail2ban, IP diblokir di panel, login panel, dan perubahan.
+- **Domain VPS** untuk script MikroTik dan port forward (A record ke IP VPS, proxy Cloudflare mati); pindah VPS cukup ubah A record. Kosong = pakai IP publik VPS yang terdeteksi otomatis.
+- Domain + HTTPS untuk panel (terpisah dari Domain VPS, sertifikat otomatis lewat Caddy).
+- Login admin dengan blokir 10 menit setelah 5 kali salah password.
+- **Keamanan VPS**: fail2ban untuk SSH (atur batas salah password dan lama blokir), blokir/buka blokir IP manual, sakelar untuk mematikan login SSH pakai password (hanya SSH key), serta statistik percobaan login SSH dan panel 30 hari dan daftar login terakhir.
+- **Backup & pulihkan** seluruh data dari panel (Pengaturan → Umum), untuk cadangan atau pindah VPS.
+- Tanpa dependensi npm: hanya Node.js 18+.
+- Tampilan memakai sistem desain bersama aplikasi Gerbangku (`gk-ui.css`): sidebar, tema terang/gelap, font Plus Jakarta Sans + JetBrains Mono.
 
-## Fitur inti
+## Port forward
 
-- **Dua jalur VPN bawaan:** WireGuard (RouterOS v7) dan L2TP/IPsec (RouterOS v6 dan v7). Script MikroTik dibuat panel, tinggal tempel.
-- **IP virtual (NETMAP):** subnet LAN di semua router boleh sama (mis. semuanya `192.168.1.0/24`). Tiap router mendapat subnet IP virtual dari satu rentang yang dipilih di wizard (23 pilihan kelas A/B/C atau custom, 16 sampai 254 router). Panel menolak rentang yang bentrok dengan jaringan VPS, jaringan VPN, atau LAN router, dan script MikroTik memeriksa ulang di router sebelum mengubah apa pun.
-- **Perangkat WireGuard (HP, laptop, PC):** tambah perangkat di menu WireGuard, scan QR di aplikasi WireGuard. Hanya lalu lintas remote yang lewat VPS; setelah tersambung semua router bisa dibuka lewat IP VPN atau IP virtual.
-- **Opsi NETMAP per router:** matikan bila hanya MikroTik-nya yang perlu diremote.
-- **Akses antar router:** perangkat di LAN satu router bisa membuka IP virtual router lain lewat VPS, seperti ZeroTier tapi tanpa aplikasi di tiap perangkat. Bisa dimatikan di Pengaturan → Jaringan (hanya mengubah firewall VPS).
-- **Script MikroTik aman dijalankan ulang:** semua aturan memakai satu komentar per router (`gerbangku-<router>`), jadi pasang ulang, pindah jalur WireGuard ↔ L2TP, atau hapus router cukup sekali tempel.
-- **Satu pengaturan jaringan:** IP virtual diambil dari awal blok dan jaringan VPN dari akhir blok yang sama (bawaan `10.11.0.0/16`: IP virtual `10.11.0.0/19`, VPN `10.11.255.0/24`). MikroTik cukup satu route (WireGuard: route otomatis dari alamat VPN; L2TP/ZeroTier: satu route static), dan router bisa saling menjangkau lewat VPS.
-- **Remote dari mana saja:** port forwarding Winbox/WebFig/perangkat lewat IP publik atau domain VPS, dengan tes koneksi per router.
-- **Pemantauan:** status tersambung/terputus, riwayat uptime, kesehatan VPS, notifikasi Telegram.
-- **Panel web:** domain + HTTPS (Cloudflare), log aktivitas, logout otomatis, blokir salah password, pembaruan dari GitHub dengan catatan perubahan.
-- **Pilihan bahasa:** Indonesia dan English (terjemahan English dilengkapi bertahap).
-
-## Pemasangan
-
-VPS **Ubuntu 20.04/22.04/24.04** atau **Debian 11/12**, KVM (bukan OpenVZ/LXC), x86_64 atau arm64. Login sebagai root:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/suwazed-cmyk/gerbangku/main/install.sh | bash
+```
+Internet ──► VPS:20010 ──(L2TP)──► MikroTik 10.11.255.11:8291 (Winbox)
+             iptables DNAT + MASQUERADE
 ```
 
-atau dari clone repo:
+Semua port forward dikerjakan VPS. MikroTik tidak perlu aturan NAT, jadi script MikroTik tidak
+berubah saat port forward ditambah atau diubah.
 
-```bash
-git clone https://github.com/suwazed-cmyk/gerbangku.git
-cd gerbangku
-bash install.sh
+Bila Winbox lewat VPS tidak bisa dibuka karena firewall bawaan MikroTik
+(*defconf: drop all not coming from LAN*), tempel sekali:
+
+```
+/interface list member add list=LAN interface=gerbangku comment=gerbangku
 ```
 
-Yang dipasang (semua dari sumber resmi):
+## Pemasangan di VPS
 
-| Komponen | Sumber | Catatan |
-|---|---|---|
-| VPN L2TP/IPsec | paket Ubuntu/Debian: `xl2tpd`, `strongswan` | PSK acak, jaringan VPN bawaan `10.11.255.0/24` (akhir blok IP virtual) |
-| VPN WireGuard | paket Ubuntu/Debian: `wireguard-tools` | kunci VPS dibuat otomatis saat panel menyala |
-| Node.js 22 | rilis resmi `nodejs.org`, dicek SHA256 | dipasang ke `/usr/local` |
-| Panel Gerbangku | repo ini | layanan `gerbangku`, data di `/opt/gerbangku` |
+Persyaratan: VPS **Ubuntu 20.04/22.04/24.04** atau **Debian 11/12** (KVM, x86_64/arm64), login sebagai root atau user yang bisa `sudo`.
 
-Setelah selesai, buka alamat panel yang ditampilkan di browser. **Wizard pemasangan awal** muncul sekali:
-
-1. **Bahasa**, **nama panel**, dan **zona waktu**.
-2. **Password admin** (dibuat sendiri, minimal 8 karakter).
-3. **Jaringan**: pilih blok IP virtual dan jumlah router (bawaan `10.11.0.0`, 32 router). Jaringan VPN otomatis diambil dari akhir blok. Tentukan sekarang; mengganti belakangan berarti semua script router dipasang ulang.
-4. Selesai, lalu masuk dengan password yang baru dibuat.
-
-Ringkasan alamat dan PSK juga disimpan di `/root/gerbangku-info.txt` (hanya root).
-
-### Port di firewall provider VPS
-
-| Port | Untuk |
-|---|---|
-| 22/tcp | SSH |
-| 500, 4500, 1701/udp | L2TP/IPsec |
-| 51820/udp | WireGuard (bisa diganti di panel) |
-| 80, 443, 8088/tcp | Panel (8088 cadangan) |
-| 20001–20999/tcp | Port forwarding router |
-| 62000–62999/tcp | Web ONT lewat aplikasi ACS-Pro |
-
-## Aplikasi
-
-Dipasang dan dilepas dari menu **Aplikasi** di panel. Setiap aplikasi punya repo dan lisensinya sendiri. Aplikasi yang mengikuti [kontrak aplikasi](docs/kontrak-aplikasi.md) cukup login sekali di panel: membuka aplikasi tanpa login panel diarahkan ke halaman login panel dulu, kecuali halaman publiknya (misalnya portal pelanggan).
-
-| Aplikasi | Keterangan |
-|---|---|
-| ZeroTier | Jalur VPN tambahan untuk RouterOS v7 ARM/ARM64, controller di VPS. Controller ZeroTier gratis untuk non-komersial; pemakaian usaha perlu lisensi dari ZeroTier, Inc. |
-| Bilingku | Billing PPPoE & hotspot MikroTik ([repo](https://github.com/suwazed-cmyk/bilingku), GPL-2.0) |
-| ACS-Pro (GenieACS) | ACS TR-069 untuk ONT dengan patch IP virtual: Summon lewat NETMAP, rentang diatur panel, ONT melapor lewat VPN, login cukup di panel ([repo](https://github.com/suwazed-cmyk/acspro), AGPL-3.0). Butuh Ubuntu 22.04/24.04 atau Debian 12 |
-| ACS TR-069 (GenieACS asli) | GenieACS asli (UI bawaan) dengan patch IP virtual, alternatif ACS-Pro ([repo](https://github.com/suwazed-cmyk/acs-tr069)). Tidak bisa dipasang bersamaan dengan ACS-Pro |
-| NOC Monitor | Monitoring router MikroTik (SNMP, latensi, alert Telegram) lewat VPN; router dari panel dipilih dari daftar ([repo](https://github.com/suwazed-cmyk/noc-monitoring)) |
-
-## Perintah di VPS
+Ambil dari GitHub (atau salin folder ini ke VPS dengan WinSCP / `scp -r`), lalu jalankan:
 
 ```bash
-bash cek.sh                        # tes semua layanan
-bash ringkasan.sh                  # alamat panel, PSK, port
-bash install-panel.sh password     # ganti password admin panel
-bash bersihkan.sh                  # hapus port forwarding atau panel + akun VPN
+git clone https://github.com/suwazed-cmyk/gerbangku.git gerbangku-lite
+cd gerbangku-lite
+sudo bash install.sh      # atau tanpa sudo bila login sebagai root
 ```
 
-Pembaruan panel: **Pengaturan → Pembaruan** (git pull lalu pasang ulang panel), atau manual:
+Pembaruan: `cd gerbangku-lite && git pull && sudo bash install.sh`.
+
+Setelah selesai, buka `http://IP_VPS:8088` dan buat password admin.
+
+Yang dipasang: xl2tpd + ppp (paket resmi), Node.js 22 (dari nodejs.org, dicek SHA256), Caddy
+(dari repo resmi Caddy; baru dinyalakan setelah domain diisi), dan layanan systemd `gerbangku-lite`.
+
+Bila VPS punya firewall dari provider, buka port **1701/udp** (L2TP), **8088/tcp** (panel),
+**80 dan 443/tcp** (bila memakai domain), serta port publik setiap port forward.
+
+> Gerbangku Lite tidak bisa dipasang bersamaan dengan Gerbangku versi penuh di VPS yang sama,
+> karena keduanya memakai xl2tpd dan `/etc/ppp/chap-secrets`.
+
+> Gerbangku Lite **bisa** satu VPS dengan NOC Monitoring. Keduanya memakai Caddy yang sama:
+> tiap aplikasi menulis situsnya di `/etc/caddy/sites/*.caddy`, dan `/etc/caddy/Caddyfile`
+> hanya meng-import folder itu. Pakai domain berbeda untuk masing-masing.
+
+### Menghapus
 
 ```bash
-cd /root/gerbangku && git pull && bash install-panel.sh
+bash hapus.sh
 ```
 
-## Isi repo
+## Memakai panel
 
-| Berkas | Isi |
+1. **Router → Tambah router**: isi nama (huruf, angka, titik, `-` atau `_`, tanpa spasi). Username VPN, password VPN, dan IP VPN boleh diisi sendiri; bila dikosongkan, username = nama router, password dibuat acak, dan IP dipilih otomatis. Script MikroTik langsung muncul.
+   Ketiganya bisa diubah lagi dari menu **⋯** di halaman router (*Ubah username & password*, *Ubah IP VPN*).
+2. Tempel script di **Winbox → New Terminal**. Dalam beberapa detik router tampil *Tersambung*.
+3. Buka router itu → **Port Forwarding → Tambah port**. Pilih layanan (Winbox 8291, API 8728, WebFig 80, SSH 22, atau Custom); port MikroTik tetap bisa diubah.
+   Kosongkan port publik agar dipilih otomatis (mulai 20000).
+4. Tekan **Tes**, lalu buka Winbox ke `IP_VPS:port publik`.
+
+Port yang tidak bisa dipakai sebagai port publik: 22, 25, 53, 80, 443, 1701, 2019, dan port panel (8088).
+
+## Keamanan VPS
+
+Menu **Keamanan VPS** di panel:
+
+- **Fail2ban SSH** (bawaan **mati**, nyalakan dengan sakelar di panel): IP yang salah password SSH berkali-kali diblokir otomatis. Batas, rentang waktu, lama blokir (sampai permanen), dan IP pengecualian diatur dari panel (`/etc/fail2ban/jail.d/gerbangku-lite.local`). Jaringan VPN router tidak pernah diblokir.
+- **IP diblokir**: daftar dari fail2ban, blokir manual, dan salah login panel, masing-masing bisa dibuka. Blokir manual (IPv4 atau rentang) memblokir semua akses ke VPS, termasuk port forward. IP Anda sendiri, IP lokal, dan IP VPN tidak bisa diblokir.
+- **Percobaan login**: grafik 30 hari SSH gagal, panel gagal, IP diblokir fail2ban, dan login berhasil, dibaca dari journal `sshd` setiap menit. Daftar **Login terakhir** berisi SSH yang berhasil masuk dan semua percobaan login panel.
+- **Login SSH**: matikan login pakai password sehingga hanya SSH key yang bisa masuk (`/etc/ssh/sshd_config.d/00-gerbangku-lite.conf`). Bisa diaktifkan lagi kapan saja dari panel, walaupun root belum punya SSH key. Konfigurasi dicek dengan `sshd -t` sebelum diterapkan. Sesi SSH yang sedang terbuka tidak terputus.
+
+## Backup dan pindah VPS
+
+**Pengaturan → Umum → Backup data → Unduh backup** menyimpan seluruh data: router, password L2TP,
+port forward, pengaturan (termasuk token Telegram), password admin, dan statistik. Simpan file ini
+di tempat aman.
+
+Pindah VPS: pasang Gerbangku Lite di VPS baru, buat password admin sementara, lalu
+**Pulihkan dari file**. Setelah itu arahkan A record **Domain VPS** ke IP VPS baru; router yang
+memakai domain tersambung sendiri tanpa menempel script ulang. Data lama disimpan sebagai
+`data.json.sebelum-pulih`.
+
+## Panel lewat HTTPS
+
+Sebelum **Domain panel** diisi, panel dibuka lewat `http://IP_VPS:8088` tanpa enkripsi, dan panel
+menampilkan peringatan. Isi Domain panel agar bisa dibuka lewat `https://`.
+
+## Keamanan L2TP
+
+L2TP tanpa IPsec **tidak mengenkripsi lalu lintas**. Login router memakai MS-CHAPv2. Pilihan ini
+cocok untuk remote manajemen, tetapi sebaiknya tetap pakai protokol yang sudah terenkripsi di
+atasnya (Winbox, HTTPS, SSH). Password L2TP tiap router dibuat acak dan bisa diganti dari panel.
+
+## Pengembangan lokal (Windows)
+
+- `jalankan-demo.bat` membuka panel berisi **data contoh**: 6 router (4 tersambung, 1 terputus, 1 menunggu pemasangan), 14 port forward, pemakaian data, statistik login, dan log. Password: `demo1234`.
+- `jalankan-lokal.bat` membuka panel kosong untuk mencoba dari awal.
+
+Setelah itu buka http://localhost:8088.
+
+Di luar Linux, panel berjalan dalam **mode uji**: perintah `iptables`, `systemctl`, dan `ip` tidak
+dijalankan, hanya dicatat di jendela terminal. Data uji tersimpan di folder `gerbangku-lite-data`
+di sebelah folder proyek. `index.html` dibaca ulang setiap kali halaman dimuat, jadi perubahan
+tampilan cukup dilihat dengan refresh. Perubahan `server.js` perlu restart (Ctrl+C, lalu jalankan lagi).
+
+Variabel lingkungan:
+
+| Variabel | Fungsi |
 |---|---|
-| `install.sh` | Installer satu perintah (L2TP, WireGuard, Node.js, panel) |
-| `install-panel.sh` | Memasang/memperbarui panel dari folder `panel/` |
-| `panel/server.js` | Server panel (Node.js, tanpa dependensi tambahan) |
-| `panel/public/index.html` | Tampilan panel |
-| `cek.sh`, `ringkasan.sh`, `bersihkan.sh` | Alat bantu di VPS |
-| `docs/kontrak-aplikasi.md` | Aturan untuk aplikasi tambahan (mode add-on, login lewat panel, API panel) |
+| `GERBANGKU_PORT` | Port panel (bawaan 8088) |
+| `GERBANGKU_FSROOT` | Awalan path `/opt`, `/etc`, `/var` untuk uji |
+| `GERBANGKU_DRYRUN=1` | Paksa mode uji di Linux |
+| `GERBANGKU_DEV=1` | Baca ulang `index.html` setiap request |
+| `GERBANGKU_DEMO=1` | Isi data contoh dan pura-pura router tersambung (mode uji) |
 
-## Rencana
+## Berkas di VPS
 
-| Versi | Isi |
+| Path | Isi |
 |---|---|
-| 0.1.0 | Fondasi: nama Gerbangku, WireGuard + L2TP bawaan, GenieACS keluar dari inti, ZeroTier jadi aplikasi, pilihan bahasa |
-| 0.2.0 | Rentang IP virtual dari daftar pilihan, cek bentrok di VPS dan di MikroTik, satu jaringan VPN untuk WireGuard + L2TP, script MikroTik baru |
-| 0.3.0 | Perangkat WireGuard dengan QR, opsi NETMAP per router, terjemahan English di seluruh panel |
-| 0.4.0 | Satu pengaturan jaringan: jaringan VPN dari akhir blok IP virtual, satu route di MikroTik |
-| 0.5.0 | Aplikasi ACSPro dan GenieACS (pilih salah satu), port otomatis, hapus total + cadangan, penerjemah NETMAP untuk Summon |
-| 0.6.0 | Cara pasang satu baris, grafik ping/latensi, backup konfigurasi MikroTik (opsional), backup/restore data panel |
-| 0.7.0 | Jalur SSTP, IKEv2, dan OpenVPN (saklar), panduan per perangkat |
-| 1.0.0 | Stabil |
-
-## Lisensi
-
-Kode di repo ini memakai **Lisensi Gerbangku 1.1** (lihat `LICENSE`): **gratis dipakai siapa pun**, termasuk ISP dan RT-RW Net untuk usahanya sendiri, boleh diubah dan dibagikan gratis, tetapi **tidak boleh dijual**, disewakan, atau dijadikan layanan/paket berbayar tanpa izin tertulis pemilik. Tulisan **"© suwazed"** di bagian bawah menu panel tidak boleh dihapus, disembunyikan, atau diubah.
-
-Versi sampai v0.4.19 tetap berlisensi MIT bagi yang sudah memperolehnya.
-
-Komponen pihak ketiga:
-
-- Font **Plus Jakarta Sans** (Tokotype), SIL Open Font License 1.1, disertakan di `panel/public/index.html`.
-- **QR Code Generator for JavaScript** (Kazuhiko Arase), MIT, disertakan di `panel/public/index.html`.
-- Software yang dipasang installer memakai lisensinya masing-masing dan tidak disertakan di repo ini: xl2tpd dan strongSwan (GPL-2.0), WireGuard (GPL-2.0), Node.js (MIT). Aplikasi dari menu Aplikasi juga memakai lisensinya sendiri.
-
-MikroTik, RouterOS, WireGuard, ZeroTier, dan GenieACS adalah merek dagang pemiliknya masing-masing.
+| `/opt/gerbangku-lite/app/` | Panel (server.js, public/index.html) |
+| `/opt/gerbangku-lite/data.json` | Data router, port forward, pengaturan, pemakaian, statistik login |
+| `/etc/ppp/chap-secrets` | Akun L2TP (ditulis panel) |
+| `/etc/xl2tpd/xl2tpd.conf`, `/etc/ppp/options.xl2tpd` | Konfigurasi L2TP |
+| `/etc/caddy/Caddyfile` | Domain HTTPS (ditulis panel) |
+| iptables: `GKL_PRE`, `GKL_POST` (nat), `GKL_FWD` (filter) | Aturan port forward |
+| iptables: `GKL_BLOCK` (raw) | IP yang diblokir manual dari panel |
+| `/etc/fail2ban/jail.d/gerbangku-lite.local` | Pengaturan fail2ban SSH |
+| `/etc/ssh/sshd_config.d/00-gerbangku-lite.conf` | Login SSH pakai password (sakelar di panel) |
