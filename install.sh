@@ -51,8 +51,51 @@ echo "  Gerbangku Lite: L2TP (tanpa IPsec) + port forward"
 echo
 
 # --------------------------------------------------------------- paket
+# apt-get update yang tahan mirror bermasalah: bila server paket bawaan VPS tidak bisa dijangkau
+# (timeout / 403) sumber paket diganti ke mirror HTTPS resmi, dan di Ubuntu repositori "universe"
+# (tempat xl2tpd & fail2ban) dinyalakan bila belum.
+apt_update_ok() {
+  local out rc=0
+  out="$("${APT[@]}" update 2>&1)" || rc=$?
+  echo "$out"
+  [ $rc -eq 0 ] && ! grep -qE '^(W|E): (Failed to fetch|Some index files failed)' <<<"$out"
+}
+has_pkg() { apt-cache policy "$1" 2>/dev/null | grep -qE 'Candidate: [^(]'; }
+apt_sources() { ls /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null; }
+switch_mirror() {
+  local re url f
+  if [ "${ID}" = debian ]; then re='https?://[A-Za-z0-9.-]+/debian(-security)?/?'; url='https://deb.debian.org/debian\1/'
+  elif [ "$NARCH" = arm64 ]; then re='https?://[A-Za-z0-9.-]+/ubuntu-ports/?'; url='https://ports.ubuntu.com/ubuntu-ports/'
+  else re='https?://[A-Za-z0-9.-]+/ubuntu/?'; url='https://mirrors.edge.kernel.org/ubuntu/'; fi
+  for f in $(apt_sources); do
+    grep -qE "$re" "$f" || continue
+    [ -e "$f.sebelum-gerbangku" ] || cp "$f" "$f.sebelum-gerbangku"
+    sed -i -E "s#${re}#${url}#g" "$f"
+    echo "Sumber paket di $f diganti ke mirror HTTPS (salinan lama: $f.sebelum-gerbangku)"
+  done
+}
+enable_universe() {
+  local f
+  [ "${ID}" = ubuntu ] || return 0
+  for f in $(apt_sources); do
+    case "$f" in
+      *.sources) grep -qE '^Components:.*universe' "$f" || sed -i -E '/^Components:/ s/$/ universe/' "$f" ;;
+      *) sed -i -E '/^deb .*ubuntu(-ports)?\/? [a-z-]+ .*main/ { / universe/! s/ main/ main universe/ }' "$f" ;;
+    esac
+  done
+  echo "Repositori universe dinyalakan"
+}
 pkgs() {
-  "${APT[@]}" update
+  if ! apt_update_ok; then
+    echo "Server paket bawaan VPS bermasalah. Mencoba mirror HTTPS…"
+    switch_mirror
+    apt_update_ok || true
+  fi
+  if ! has_pkg xl2tpd || ! has_pkg fail2ban; then
+    enable_universe
+    apt_update_ok || true
+  fi
+  has_pkg xl2tpd || { echo "Paket xl2tpd tetap tidak ditemukan. Cek sumber paket: apt-get update"; return 1; }
   "${APT[@]}" install ca-certificates curl gnupg xz-utils iptables iproute2 xl2tpd ppp fail2ban python3-systemd
 }
 step "Memasang paket sistem (xl2tpd, ppp, iptables, fail2ban)" pkgs
