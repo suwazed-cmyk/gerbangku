@@ -114,10 +114,12 @@ pkgs() {
     # shellcheck disable=SC2046
     grep -hvE '^\s*(#|$)' $(apt_sources) 2>/dev/null | head -20
     apt-cache policy xl2tpd 2>&1 | head -5
-    echo "Jalankan dulu: apt update && apt upgrade -y   lalu ulangi: bash install.sh"
+    echo "Kirim isi log ini ke pembuat panel: tail -40 $LOG"
     return 1
   fi
-  "${APT[@]}" install ca-certificates curl gnupg xz-utils iptables iproute2 xl2tpd ppp fail2ban python3-systemd
+  # hanya paket yang dibutuhkan (tanpa "recommends"), lalu hapus berkas .deb unduhan agar disk hemat
+  "${APT[@]}" install --no-install-recommends ca-certificates curl gnupg xz-utils iptables iproute2 xl2tpd ppp fail2ban python3-systemd
+  apt-get clean
 }
 step "Memasang paket sistem (xl2tpd, ppp, iptables, fail2ban)" pkgs
 
