@@ -60,7 +60,9 @@ apt_update_ok() {
   echo "$out"
   [ $rc -eq 0 ] && ! grep -qE '^(W|E): (Failed to fetch|Some index files failed)' <<<"$out"
 }
-has_pkg() { apt-cache policy "$1" 2>/dev/null | grep -qE 'Candidate: [^(]'; }
+# Catatan: jangan "apt-cache … | grep -q" karena dengan pipefail grep -q yang berhenti lebih awal
+# membuat apt-cache gagal (SIGPIPE) sehingga paket yang ada dianggap tidak ada.
+has_pkg() { local o; o="$(apt-cache policy "$1" 2>/dev/null)"; grep -qE 'Candidate: [^(]' <<<"$o"; }
 apt_sources() { ls /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null; }
 switch_mirror() {
   local re url f
@@ -95,6 +97,10 @@ add_official_sources() {
   echo "Sumber paket resmi ditambahkan: /etc/apt/sources.list.d/gerbangku-ubuntu.sources"
 }
 pkgs() {
+  # selesaikan pemasangan paket yang sempat terputus
+  dpkg --configure -a || true
+  # sumber paket tambahan dari versi installer sebelumnya hanya dibuat ulang bila memang dibutuhkan
+  rm -f /etc/apt/sources.list.d/gerbangku-ubuntu.sources
   if ! apt_update_ok; then
     echo "Server paket bawaan VPS bermasalah. Mencoba mirror HTTPS…"
     switch_mirror
