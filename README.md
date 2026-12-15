@@ -42,9 +42,10 @@ Bila Winbox lewat VPS tidak bisa dibuka karena firewall bawaan MikroTik
 
 Persyaratan: VPS **Ubuntu 20.04/22.04/24.04** atau **Debian 11/12** (KVM, x86_64/arm64), login sebagai root atau user yang bisa `sudo`.
 
-Ambil dari GitHub (atau salin folder ini ke VPS dengan WinSCP / `scp -r`), lalu jalankan:
+Perbarui sistem VPS dulu, lalu ambil dari GitHub (atau salin folder ini ke VPS dengan WinSCP / `scp -r`) dan jalankan:
 
 ```bash
+sudo apt update && sudo apt upgrade -y   # disarankan, terutama untuk VPS baru
 git clone https://github.com/suwazed-cmyk/gerbangku.git gerbangku-lite
 cd gerbangku-lite
 sudo bash install.sh      # atau tanpa sudo bila login sebagai root

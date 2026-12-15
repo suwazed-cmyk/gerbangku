@@ -85,6 +85,15 @@ enable_universe() {
   done
   echo "Repositori universe dinyalakan"
 }
+add_official_sources() {
+  local m=https://mirrors.edge.kernel.org/ubuntu/
+  [ "$NARCH" = arm64 ] && m=https://ports.ubuntu.com/ubuntu-ports/
+  printf '%s\n' "# Ditulis Gerbangku Lite: sumber paket Ubuntu resmi (main + universe)" "Types: deb" "URIs: $m" \
+    "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-security" \
+    "Components: main restricted universe" "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" \
+    >/etc/apt/sources.list.d/gerbangku-ubuntu.sources
+  echo "Sumber paket resmi ditambahkan: /etc/apt/sources.list.d/gerbangku-ubuntu.sources"
+}
 pkgs() {
   if ! apt_update_ok; then
     echo "Server paket bawaan VPS bermasalah. Mencoba mirror HTTPS…"
@@ -95,7 +104,19 @@ pkgs() {
     enable_universe
     apt_update_ok || true
   fi
-  has_pkg xl2tpd || { echo "Paket xl2tpd tetap tidak ditemukan. Cek sumber paket: apt-get update"; return 1; }
+  if ! has_pkg xl2tpd && [ "${ID}" = ubuntu ] && [ -n "${VERSION_CODENAME:-}" ]; then
+    # format sumber paket dari penyedia VPS tidak dikenali: tambahkan sumber resmi lengkap (main + universe)
+    add_official_sources
+    apt_update_ok || true
+  fi
+  if ! has_pkg xl2tpd; then
+    echo "Paket xl2tpd tetap tidak ditemukan. Sumber paket yang aktif:"
+    # shellcheck disable=SC2046
+    grep -hvE '^\s*(#|$)' $(apt_sources) 2>/dev/null | head -20
+    apt-cache policy xl2tpd 2>&1 | head -5
+    echo "Jalankan dulu: apt update && apt upgrade -y   lalu ulangi: bash install.sh"
+    return 1
+  fi
   "${APT[@]}" install ca-certificates curl gnupg xz-utils iptables iproute2 xl2tpd ppp fail2ban python3-systemd
 }
 step "Memasang paket sistem (xl2tpd, ppp, iptables, fail2ban)" pkgs
